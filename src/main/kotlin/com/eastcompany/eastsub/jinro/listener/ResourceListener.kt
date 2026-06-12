@@ -2,10 +2,13 @@ package com.eastcompany.eastsub.jinro.listener
 
 import com.eastcompany.eastsub.jinro.Jinro
 import io.papermc.paper.event.player.PrePlayerAttackEntityEvent
+import net.kyori.adventure.key.Key
 import org.bukkit.Material
 import org.bukkit.NamespacedKey
 import org.bukkit.Particle
 import org.bukkit.Sound
+import org.bukkit.block.data.Ageable
+import org.bukkit.entity.BlockDisplay
 import org.bukkit.entity.Interaction
 import org.bukkit.entity.ItemDisplay
 import org.bukkit.entity.Player
@@ -19,9 +22,10 @@ import org.bukkit.persistence.PersistentDataType
 class ResourceListener(private val plugin: Jinro) : Listener {
 
     private val managerKey = NamespacedKey(plugin, "resource_manager_spawned")
+    private val resourceTypeKey = NamespacedKey(plugin, "resource_display_type")
 
     /**
-     * 1. 鉄鉱石や木ブロックが破壊（左クリック長押し）された時の処理
+     * 💡 復元: 鉄鉱石と木ブロックが通常破壊（長押し）された時の回収処理
      */
     @EventHandler
     fun onBlockBreak(event: BlockBreakEvent) {
@@ -31,27 +35,45 @@ class ResourceListener(private val plugin: Jinro) : Listener {
         if (material != Material.IRON_ORE && material != Material.STRIPPED_OAK_WOOD) return
 
         event.isDropItems = false
-
         val player = event.player
 
-        player.playSound(player.location, Sound.ENTITY_ITEM_PICKUP, 1.0F, 1.0F)
         player.inventory.addItem(ItemStack(Material.EMERALD, 1))
 
         val centerLoc = block.location.clone().add(0.5, 0.5, 0.5)
 
-        block.world.getNearbyEntities(centerLoc, 0.6, 0.6, 0.6) { it is ItemDisplay }.forEach { entity ->
+        // 被せていたBlockDisplayやマーカー(ItemDisplay)をまとめて撤去
+        block.world.getNearbyEntities(centerLoc, 0.6, 0.6, 0.6) { it is ItemDisplay || it is BlockDisplay }.forEach { entity ->
             if (entity.persistentDataContainer.has(managerKey, PersistentDataType.BOOLEAN)) {
                 entity.remove()
             }
         }
+        player.playSound(player.location, Sound.ENTITY_ITEM_PICKUP, 1.0F, 1.0F)
     }
 
-    /**
-     * 2. Interaction（チェストや花）を「右クリック」した時の処理
-     */
     @EventHandler
     fun onPlayerInteractEntity(event: PlayerInteractEntityEvent) {
         val clickedEntity = event.rightClicked
+        if (clickedEntity !is Interaction) return
+        if (!clickedEntity.persistentDataContainer.has(managerKey, PersistentDataType.BOOLEAN)) return
+
+        val block = clickedEntity.location.block
+        val world = clickedEntity.world
+
+        val hasResourceDisplay = world.getNearbyEntities(clickedEntity.location, 0.6, 0.6, 0.6) { it is BlockDisplay }
+            .any { it.persistentDataContainer.has(resourceTypeKey, PersistentDataType.STRING) }
+
+        // チェスト（土台ブロックがAIRかつ、周りに花や小麦の偽装Displayがない）のみ右クリックを許可
+        if (block.type == Material.AIR && !hasResourceDisplay) {
+            val processed = handleInteractionPickup(event.player, clickedEntity)
+            if (processed) event.isCancelled = true
+        } else {
+            event.isCancelled = true
+        }
+    }
+
+    @EventHandler
+    fun onPlayerAttackEntity(event: PrePlayerAttackEntityEvent) {
+        val clickedEntity = event.attacked
         if (clickedEntity !is Interaction) return
 
         val processed = handleInteractionPickup(event.player, clickedEntity)
@@ -61,54 +83,47 @@ class ResourceListener(private val plugin: Jinro) : Listener {
     }
 
     /**
-     * 3. Interaction（チェストや花）を「左クリック（パンチ）」した時の処理
-     */
-    @EventHandler
-    fun onPlayerAttackEntity(event: PrePlayerAttackEntityEvent) {
-        val clickedEntity = event.attacked
-        if (clickedEntity !is Interaction) return
-
-        handleInteractionPickup(event.player, clickedEntity)
-        event.isCancelled = true
-    }
-
-    /**
-     * Interactionをクリック・パンチした際の共通回収ロジック
-     * @return 処理が行われた場合は true
+     * インタラクション経由での回収（花、小麦、チェスト専用）
      */
     private fun handleInteractionPickup(player: Player, interaction: Interaction): Boolean {
         if (!interaction.persistentDataContainer.has(managerKey, PersistentDataType.BOOLEAN)) return false
         if (!interaction.isValid) return false
 
         val loc = interaction.location
-        val block = loc.block
         val world = loc.world ?: return false
 
-        // 💡 追加: 演出用にInteractionの中心（あるいはブロックの中心）の座標を定義
-        val centerLoc = loc.clone().add(0.0, 0.3, 0.0)
+        val centerLoc = loc.clone().add(0.0, 0.5, 0.0)
 
-        // 1. プレイヤーのインベントリにエメラルドを追加
+        val nearbyBlockDisplays = world.getNearbyEntities(loc, 0.6, 0.6, 0.6) { it is BlockDisplay }
+            .mapNotNull { it.persistentDataContainer.get(resourceTypeKey, PersistentDataType.STRING) }
+
         player.playSound(player.location, Sound.ENTITY_ITEM_PICKUP, 1.0F, 1.0F)
         player.inventory.addItem(ItemStack(Material.EMERALD, 1))
 
-        // 💡 追加: 破壊対象に応じた独自の音とパーティクル処理
-        if (block.type == Material.CORNFLOWER) {
-            // 花の場合：草ブロックの破壊音とブロック破壊パーティクルを再生
-            world.playSound(centerLoc, Sound.BLOCK_GRASS_BREAK, 1.0F, 1.0F)
-            world.spawnParticle(Particle.BLOCK, centerLoc, 20, 0.2, 0.2, 0.2, 0.0, Material.CORNFLOWER.createBlockData())
-
-            // 花のブロック自体を消去
-            block.type = Material.AIR
-        } else {
-            // 花以外のInteraction＝チェストと判定し、チェストを開ける音を再生
-            world.playSound(centerLoc, Sound.BLOCK_CHEST_OPEN, 1.0F, 1.0F)
+        when {
+            nearbyBlockDisplays.contains("FLOWER") -> {
+                val data = Material.CORNFLOWER.createBlockData()
+                world.playSound(centerLoc, data.soundGroup.breakSound, 1.0F, 1.0F)
+                world.spawnParticle(Particle.BLOCK, centerLoc, 20, 0.2, 0.2, 0.2, 0.0, data)
+            }
+            nearbyBlockDisplays.contains("WHEAT") -> {
+                val data = Material.WHEAT.createBlockData()
+                if (data is Ageable) {
+                    data.age = data.maximumAge
+                }
+                world.playSound(centerLoc, data.soundGroup.breakSound, 1.0F, 1.0F)
+                world.spawnParticle(Particle.BLOCK, centerLoc, 20, 0.2, 0.2, 0.2, 0.0, data)
+            }
+            else -> {
+                // チェスト
+                val sound = net.kyori.adventure.sound.Sound.sound(Key.key("minecraft:open_chest"), net.kyori.adventure.sound.Sound.Source.MASTER, 1.0f, 1.0f)
+                world.playSound(sound)
+            }
         }
 
-        // 2. Interaction 自体を撤去
         interaction.remove()
 
-        // 3. 同ブロック内にある ItemDisplay（マーカーやチェスト）を撤去
-        world.getNearbyEntities(loc, 0.6, 0.6, 0.6) { it is ItemDisplay }.forEach { entity ->
+        world.getNearbyEntities(loc, 0.6, 0.6, 0.6) { it is ItemDisplay || it is BlockDisplay }.forEach { entity ->
             if (entity.persistentDataContainer.has(managerKey, PersistentDataType.BOOLEAN)) {
                 entity.remove()
             }

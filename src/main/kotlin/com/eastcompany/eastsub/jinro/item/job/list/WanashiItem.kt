@@ -1,6 +1,7 @@
-package com.eastcompany.eastsub.jinro.item
+package com.eastcompany.eastsub.jinro.item.job.list
 
 import com.eastcompany.eastsub.jinro.Jinro
+import com.eastcompany.eastsub.jinro.config.TrapperConfig
 import com.eastcompany.eastsub.jinro.game.GamePlayer
 import com.eastcompany.eastsub.jinro.game.Role
 import com.eastcompany.eastsub.jinro.item.job.SpecialItem
@@ -13,7 +14,7 @@ import org.bukkit.event.block.Action
 import org.bukkit.event.player.PlayerInteractEvent
 import org.bukkit.persistence.PersistentDataType
 
-class Wanashi_Item : SpecialItem() {
+class WanashiItem : SpecialItem() {
     override val tag = "wanashi_2"
     override val lore = listOf("罠を設置する")
     override val material = Material.BLAZE_ROD
@@ -28,8 +29,8 @@ class Wanashi_Item : SpecialItem() {
         player: Player,
         gamePlayer: GamePlayer,
         event: PlayerInteractEvent
-    ) {
-        if (player.hasCooldown(material)) return
+    ): Boolean {
+        if (player.hasCooldown(material)) return false
 
         val cooltimeKey = NamespacedKey(plugin, cooldown_model_key)
         val currentItem = player.inventory.itemInMainHand
@@ -37,12 +38,12 @@ class Wanashi_Item : SpecialItem() {
             val isCooltime = currentItem.itemMeta.persistentDataContainer.get(cooltimeKey, PersistentDataType.BYTE) ?: 0
 
             if (isCooltime == 1.toByte()) {
-                return
+                return false
             }
         }
 
-        if (event.action != Action.RIGHT_CLICK_BLOCK) return
-        val clickedBlock = event.clickedBlock ?: return
+        if (event.action != Action.RIGHT_CLICK_BLOCK) return false
+        val clickedBlock = event.clickedBlock ?: return false
 
         // クリックされたブロックの1つ上のブロックを取得
         val blockAbove = clickedBlock.getRelative(BlockFace.UP)
@@ -50,17 +51,18 @@ class Wanashi_Item : SpecialItem() {
         // 条件チェック: 1つ上のブロック（罠を置く予定の場所）に何もない（空気である）か
         if (!blockAbove.type.isAir) {
             player.sendMessage("§cその場所には罠を設置できません（上が塞がっています）。")
-            return
+            return false
         }
 
         // 💡 変更: 罠師（TRAPPER）でなければダミー罠（isDummyTrap = true）にする
         val isDummyTrap = gamePlayer.role != Role.TRAPPER
-        val manager = JinroGameManager.trapManager ?: return
+        val manager = JinroGameManager.trapManager ?: return false
 
         // 引数を `blockAbove`（1つ上のブロック）にして渡す
         val success = manager.deployTrap(player, blockAbove, isDummyTrap)
-        if (!success) return
+        if (!success) return false
 
-        player.setCooldown(material, 600)
+        player.setCooldown(material, (role.config as TrapperConfig).pitfallSeconds * 20)
+        return true
     }
 }

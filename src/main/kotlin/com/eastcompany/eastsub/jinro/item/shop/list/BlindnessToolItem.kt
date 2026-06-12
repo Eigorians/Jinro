@@ -104,10 +104,7 @@ object BlindnessToolItem : CustomItem() {
         object : BukkitRunnable() {
             override fun run() {
                 if (!JinroGameManager.isGameRunning) return
-
-                // 全員のタイトルに解除アナウンス（\uE005）を表示
-                for (target in org.bukkit.Bukkit.getOnlinePlayers()) {
-                    val gPlayer = JinroGameManager.gamePlayers[target.uniqueId] ?: continue
+                for (gPlayer in JinroGameManager.gamePlayers.values) {
                     if (!gPlayer.isAlive) continue
 
                     val defuseTitle = Title.title(
@@ -115,7 +112,7 @@ object BlindnessToolItem : CustomItem() {
                         Component.empty(),
                         titleTimes
                     )
-                    target.showTitle(defuseTitle)
+                    gPlayer.player?.showTitle(defuseTitle)
                 }
             }
         }.runTaskLater(Jinro.instance, durationTicks)

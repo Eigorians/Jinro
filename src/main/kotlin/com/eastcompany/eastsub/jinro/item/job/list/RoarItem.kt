@@ -1,26 +1,24 @@
 package com.eastcompany.eastsub.jinro.item.job.list
 
 import com.eastcompany.eastsub.jinro.Jinro
+import com.eastcompany.eastsub.jinro.config.JinroConfig
 import com.eastcompany.eastsub.jinro.game.GamePlayer
 import com.eastcompany.eastsub.jinro.game.JinroPhase
 import com.eastcompany.eastsub.jinro.game.Role
-import com.eastcompany.eastsub.jinro.item.Jinro_Item
 import com.eastcompany.eastsub.jinro.item.job.SpecialItem
 import com.eastcompany.eastsub.jinro.manager.JinroGameManager
 import net.kyori.adventure.text.Component
 import net.kyori.adventure.text.format.NamedTextColor
 import org.bukkit.Material
-import org.bukkit.NamespacedKey
 import org.bukkit.Particle
 import org.bukkit.Sound
 import org.bukkit.entity.Player
 import org.bukkit.event.player.PlayerInteractEvent
-import org.bukkit.persistence.PersistentDataType
 import org.bukkit.potion.PotionEffect
 import org.bukkit.potion.PotionEffectType
 import org.bukkit.scheduler.BukkitRunnable
 
-class Roar_Item : SpecialItem() {
+class RoarItem : SpecialItem() {
     override val tag = "roar_0"
     override val lore = listOf("\uE501で咆哮スキルを発動します(射程20マス) \uE500 + \uE501でスキル切り替え")
     override val material = Material.BLAZE_ROD
@@ -31,46 +29,47 @@ class Roar_Item : SpecialItem() {
     override val cooldown_model_key = model_key + "_cooltime"
     private val plugin = Jinro.instance
 
+    override val syncedCooldownTags = listOf("jinrou_0")
+
     override fun onRightClick(
         player: Player,
         gamePlayer: GamePlayer,
         event: PlayerInteractEvent
-    ) {
-        val cooltimeKey = NamespacedKey(plugin, cooldown_model_key)
-        val currentItem = player.inventory.itemInMainHand
+    ): Boolean {
+        // ─── 💡 固有処理: スニーク（シフト）右クリックによるスキル切り替え ───
+        if (player.isSneaking) {
+            // 次のスキルのタグを指定して取得する（ハードコードを排除）
+            val nextTag = "jinrou_0"
+            val nextItem = Jinro.instance.itemManager.getSpecialItemByTag(nextTag) ?: return false
 
-        // クールダウンチェック
-        if (currentItem.hasItemMeta()) {
-            val isCooltime = currentItem.itemMeta.persistentDataContainer.get(cooltimeKey, PersistentDataType.BYTE) ?: 0
+            val status = Jinro.instance.itemManager.getAbilityStatus(player.uniqueId)[nextTag]
+            val itemStack = if (status != null && nextItem.canUse(status)) {
+                nextItem.create()
+            } else {
+                nextItem.createCooldownItem()
+            }
 
-            if (isCooltime == 1.toByte()) {
-                if(player.isSneaking) {
-                    player.inventory.setItemInMainHand(Jinro_Item().createCooldownItem())
-                }
-                return
-            }
-            if(player.isSneaking) {
-                player.inventory.setItemInMainHand(Jinro_Item().create())
-                return
-            }
+            player.inventory.setItemInMainHand(itemStack)
+            return false
         }
 
-        if(JinroGameManager.currentPhase != JinroPhase.NIGHT){
+        // ─── 💡 固有のフェーズ制限チェック ───
+        if (JinroGameManager.currentPhase != JinroPhase.NIGHT) {
             player.sendMessage(Component.text("夜にしか使用できません", NamedTextColor.RED))
-            return
+            return false
         }
 
-        // 予備動作演出（Wardenの怒り音）
-        player.world.playSound(player.location, Sound.ENTITY_WARDEN_ANGRY, 3.0f, 1.0f)
-
-        // ✅ 発動時にしっかりクールダウン用アイテムへ置き換える
+        // ✅ 共通化したメソッドで手持ちのアイテムをクールダウン表示に書き換える
         val cooltimeItem = this.createCooldownItem()
         player.inventory.setItemInMainHand(cooltimeItem)
 
         var chargeTick = 0
 
-        if(player.hasCooldown(material))return
-        player.setCooldown(material, 600)
+        if (player.hasCooldown(material)) return false
+
+        player.world.playSound(player.location, Sound.ENTITY_WARDEN_ANGRY, 3.0f, 1.0f)
+
+        player.setCooldown(material, (role.config as JinroConfig).roarSeconds * 20)
 
         object : BukkitRunnable() {
             override fun run() {
@@ -91,18 +90,18 @@ class Roar_Item : SpecialItem() {
                 chargeTick++
 
                 if (chargeTick >= 15) {
+
                     cancel()
                 }
             }
         }.runTaskTimer(plugin, 0L, 1L)
+        return true
     }
 
     /**
      * ソニックブーム弾丸のシミュレーション演算
      */
     private fun fireSonicBoom(launcher: Player, launcherGame: GamePlayer) {
-        val plugin = Jinro.instance
-
         launcher.world.playSound(launcher.location, Sound.ENTITY_WARDEN_SONIC_BOOM, 1.0f, 0.5f)
 
         val eyeLoc = launcher.eyeLocation.add(0.0, 0.25, 0.0)
@@ -124,7 +123,6 @@ class Roar_Item : SpecialItem() {
                 currentPos.add(direction.clone().multiply(speedPerTick))
                 currentDistance += speedPerTick
 
-                // ✨ 発動者の陣営に関係なく、ワールド内の全員にソニックブームのエフェクトを見せる
                 currentPos.world.spawnParticle(Particle.SONIC_BOOM, currentPos, 1, 0.0, 0.0, 0.0, 0.0)
 
                 // 壁や障害物に当たったら消滅
@@ -138,12 +136,11 @@ class Roar_Item : SpecialItem() {
 
                 for (entity in targets) {
                     if (entity == launcher) continue
-                    if (entity !is Player) continue // プレイヤー以外はスルー
+                    if (entity !is Player) continue
 
                     val targetGamePlayer = JinroGameManager.gamePlayers[entity.uniqueId] ?: continue
-                    if (!targetGamePlayer.isAlive) continue // スペクテーター等はスルー
+                    if (!targetGamePlayer.isAlive) continue
 
-                    // 一律で executeDamage へ流す（内部で人狼判定等を行いダメージを制御）
                     executeDamage(entity, targetGamePlayer, launcherGame)
                     cancel()
                     return

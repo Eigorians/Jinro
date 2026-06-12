@@ -63,12 +63,14 @@ class MapToolListener(private val plugin: Jinro) : Listener {
                 Material.EMERALD -> data.shops += loc
                 Material.IRON_SWORD -> data.court = loc
                 Material.BONE -> data.undergroundY = loc.blockY
+                Material.NETHERITE_SWORD -> data.executionPlace = loc // ✨ 追加: 処刑場
 
-                // 💡 各アイテムタイプで直接分岐
+                // 各資源アイテムタイプ
                 Material.POPPY -> data.resourceFlowers += target
                 Material.CHEST -> data.resourceChests += target
                 Material.IRON_ORE -> data.resourceIrons += target
                 Material.OAK_LOG -> data.resourceWoods += target
+                Material.WHEAT -> data.resourceWheats += target // ✨ 追加: 小麦
                 else -> return
             }
 
@@ -82,18 +84,20 @@ class MapToolListener(private val plugin: Jinro) : Listener {
 
             // 資源系ツールは一律で判定距離を 3.0 マスにする
             val isResourceTool = item.type == Material.POPPY || item.type == Material.CHEST ||
-                    item.type == Material.IRON_ORE || item.type == Material.OAK_LOG
+                    item.type == Material.IRON_ORE || item.type == Material.OAK_LOG ||
+                    item.type == Material.WHEAT // ✨ 小麦を追加
             val limit = if (isResourceTool) 3.0 else 2.0
 
             when (item.type) {
                 Material.BLAZE_ROD -> data.spawns = data.spawns.filter { it.distance(player.location) > limit }
                 Material.EMERALD -> data.shops = data.shops.filter { it.distance(player.location) > limit }
 
-                // 💡 各アイテムタイプで直接削除フィルターをかける
+                // 各資源アイテムの削除フィルター
                 Material.POPPY -> data.resourceFlowers = data.resourceFlowers.filter { it.distance(player.location) > limit }
                 Material.CHEST -> data.resourceChests = data.resourceChests.filter { it.distance(player.location) > limit }
                 Material.IRON_ORE -> data.resourceIrons = data.resourceIrons.filter { it.distance(player.location) > limit }
                 Material.OAK_LOG -> data.resourceWoods = data.resourceWoods.filter { it.distance(player.location) > limit }
+                Material.WHEAT -> data.resourceWheats = data.resourceWheats.filter { it.distance(player.location) > limit } // ✨ 追加: 小麦
                 else -> return
             }
 

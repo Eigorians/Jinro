@@ -1,16 +1,13 @@
 package com.eastcompany.eastsub.jinro.item.job.list
 
 import com.eastcompany.eastsub.jinro.Jinro
-import com.eastcompany.eastsub.jinro.game.AbilityStatus
 import com.eastcompany.eastsub.jinro.game.Camp
 import com.eastcompany.eastsub.jinro.game.GamePlayer
 import com.eastcompany.eastsub.jinro.game.Role
-import com.eastcompany.eastsub.jinro.item.JinroInventory
 import com.eastcompany.eastsub.jinro.item.job.SpecialItem
 import com.eastcompany.eastsub.jinro.util.ClickTarget
 import com.eastcompany.eastsub.jinro.util.TargetFinder
 import net.kyori.adventure.text.Component
-import net.kyori.adventure.text.TextComponent
 import net.kyori.adventure.text.format.NamedTextColor
 import org.bukkit.Material
 import org.bukkit.NamespacedKey
@@ -18,7 +15,7 @@ import org.bukkit.entity.Player
 import org.bukkit.event.player.PlayerInteractEvent
 import org.bukkit.persistence.PersistentDataType
 
-class Youko_Item : SpecialItem() {
+class YoukoItem : SpecialItem() {
     override val tag = "youko_0"
     override val lore = listOf("対象を背教者に変える")
     override val material = Material.STICK
@@ -33,7 +30,7 @@ class Youko_Item : SpecialItem() {
         player: Player,
         gamePlayer: GamePlayer,
         event: PlayerInteractEvent
-    ) {
+    ): Boolean {
         // 冒頭：すでに使用不可フラグ（Byteの1）がPDCにあれば処理をキャンセルして終了
         val cooltimeKey = NamespacedKey(plugin, cooldown_model_key)
         val currentItem = player.inventory.itemInMainHand
@@ -41,18 +38,18 @@ class Youko_Item : SpecialItem() {
             val isCooltime = currentItem.itemMeta.persistentDataContainer.get(cooltimeKey, PersistentDataType.BYTE) ?: 0
 
             if (isCooltime == 1.toByte()) {
-                return
+                return false
             }
         }
 
         val targetFinder = TargetFinder(player, 4.0)
         val target = targetFinder.findTarget()
 
-        if (target !is ClickTarget.GamePlayerTarget) return
+        if (target !is ClickTarget.GamePlayerTarget) return false
 
         val targetGamePlayer = target.gamePlayer
 
-        val targetPlayer = targetGamePlayer.player ?: return
+        val targetPlayer = targetGamePlayer.player ?: return false
 
         // 提示いただいた順序を完全に維持：共通化したメソッドでクールダウンアイテムに入れ替える
         val cooltimeItem = this.createCooldownItem()
@@ -64,11 +61,12 @@ class Youko_Item : SpecialItem() {
 
         // 自分（クリックした人物）へのメッセージ
         player.sendMessage("あなたは ${targetPlayer.name} を背教者に変えました。")
-        gamePlayer.abilityStatus = AbilityStatus.UNAVAILABLE
 
-        if(gamePlayer.role != role)return
+        if(gamePlayer.role != role)return false
 
         targetGamePlayer.camp = Camp.FOX
+
+        targetGamePlayer.isHaitoku = true
 
         // 相手（クリックされた人物）へのメッセージ
         val notificationComponent = Component.text()
@@ -83,6 +81,6 @@ class Youko_Item : SpecialItem() {
             .build()
 
         targetPlayer.sendMessage(notificationComponent)
-
+        return false
     }
 }

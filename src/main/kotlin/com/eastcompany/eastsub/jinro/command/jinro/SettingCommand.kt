@@ -7,6 +7,7 @@ import io.papermc.paper.command.brigadier.Commands
 import net.kyori.adventure.text.Component
 import net.kyori.adventure.text.event.ClickEvent
 import net.kyori.adventure.text.format.NamedTextColor
+import net.kyori.adventure.text.format.TextDecoration
 
 class SettingCommand : SubCommand {
     override val name: String = "setting"
@@ -24,6 +25,8 @@ class SettingCommand : SubCommand {
         val otherBtn = createClickableMenu("\uF006", "/jinroclick other", null)
 
         val controlRow = Component.text("  ")
+            .append(Component.text("[ 📦 リソースパックを適用 ]\n", NamedTextColor.LIGHT_PURPLE).decoration(TextDecoration.BOLD, true)
+                .clickEvent(ClickEvent.runCommand("/jinro resourcepack")))
             .append(Component.text("[開始]", NamedTextColor.GREEN).clickEvent(ClickEvent.runCommand("/jinro start")))
             .append(Component.text(" / ", NamedTextColor.GRAY))
             .append(Component.text("[停止]", NamedTextColor.RED).clickEvent(ClickEvent.runCommand("/jinro stop")))

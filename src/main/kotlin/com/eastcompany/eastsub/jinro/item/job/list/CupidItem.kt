@@ -1,4 +1,4 @@
-package com.eastcompany.eastsub.jinro.item
+package com.eastcompany.eastsub.jinro.item.job.list
 
 import com.eastcompany.eastsub.jinro.Jinro
 import com.eastcompany.eastsub.jinro.game.Camp
@@ -16,7 +16,7 @@ import org.bukkit.entity.Player
 import org.bukkit.event.player.PlayerInteractEvent
 import org.bukkit.persistence.PersistentDataType
 
-class Cupid_Item : SpecialItem() {
+class CupidItem : SpecialItem() {
     override val tag = "cupid_0"
     override val lore = listOf("2人を恋人陣営にする（2人選択時に発動）")
     override val material = Material.STICK
@@ -31,27 +31,27 @@ class Cupid_Item : SpecialItem() {
         player: Player,
         gamePlayer: GamePlayer,
         event: PlayerInteractEvent
-    ) {
+    ): Boolean {
         // 1. クールダウンチェック
         val cooltimeKey = NamespacedKey(plugin, cooldown_model_key)
         val currentItem = player.inventory.itemInMainHand
         if (currentItem.hasItemMeta()) {
             val isCooltime = currentItem.itemMeta.persistentDataContainer.get(cooltimeKey, PersistentDataType.BYTE) ?: 0
-            if (isCooltime == 1.toByte()) return
+            if (isCooltime == 1.toByte()) return false
         }
 
         // 2. ターゲットの取得
         val targetFinder = TargetFinder(player, 4.0)
         val target = targetFinder.findTarget()
-        if (target !is ClickTarget.GamePlayerTarget) return
+        if (target !is ClickTarget.GamePlayerTarget) return false
 
         val targetGamePlayer = target.gamePlayer
-        val targetPlayer = targetGamePlayer.player ?: return
+        val targetPlayer = targetGamePlayer.player ?: return false
 
         // 3. 自分自身をターゲットにしている場合はキャンセル
         if (targetGamePlayer == gamePlayer) {
             player.sendMessage(Component.text("自分自身を恋人に選ぶことはできません。").color(NamedTextColor.RED))
-            return
+            return false
         }
 
         // === 選択人数のカウントと分岐処理 ===
@@ -62,7 +62,7 @@ class Cupid_Item : SpecialItem() {
             // 💡 1人目として選ぶ対象がそもそも死亡していないかチェック（念のため）
             if (!targetGamePlayer.isAlive) {
                 player.sendMessage(Component.text("死亡しているプレイヤーを恋人に選ぶことはできません。").color(NamedTextColor.RED))
-                return
+                return false
             }
 
             gamePlayer.firstLoveTarget = targetGamePlayer
@@ -72,6 +72,7 @@ class Cupid_Item : SpecialItem() {
                     .append(Component.text(targetPlayer.name).color(NamedTextColor.GREEN))
                     .append(Component.text(" を選びました。もう1人選択してください。"))
             )
+            return true
         } else {
             // 【2人目の選択】
 
@@ -82,21 +83,21 @@ class Cupid_Item : SpecialItem() {
                         .color(NamedTextColor.RED)
                 )
                 gamePlayer.firstLoveTarget = null // データをリセットして仕切り直し
-                return
+                return false
             }
 
             if (firstTarget == targetGamePlayer) {
                 player.sendMessage(Component.text("1人目とは異なるプレイヤーを選んでください。").color(NamedTextColor.RED))
-                return
+                return false
             }
 
             // 💡 2人目として選ぶ対象が死亡していないかチェック
             if (!targetGamePlayer.isAlive) {
                 player.sendMessage(Component.text("死亡しているプレイヤーを恋人に選ぶことはできません。").color(NamedTextColor.RED))
-                return
+                return false
             }
 
-            val firstPlayer = firstTarget.player ?: return
+            val firstPlayer = firstTarget.player ?: return false
 
             // 2回クリック完了のため、アイテムをクールダウン（使用不可）に変更（偽物でも消費される）
             val cooltimeItem = this.createCooldownItem()
@@ -116,7 +117,7 @@ class Cupid_Item : SpecialItem() {
 
             // ⚠️★ここで役職不一致チェック（ポンコツ効果：メッセージだけ見せて内部処理を完全不発にする）
             if (gamePlayer.role != this.role) {
-                return
+                return true
             }
 
             // === 本物のキューピットだけが通過できる内部データ処理 ===
@@ -138,6 +139,7 @@ class Cupid_Item : SpecialItem() {
 
             firstPlayer.sendMessage(notificationComponent)
             targetPlayer.sendMessage(notificationComponent)
+            return true
         }
     }
 }

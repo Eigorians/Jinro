@@ -1,5 +1,6 @@
 package com.eastcompany.eastsub.jinro.game
 
+import org.bukkit.Bukkit
 import org.bukkit.GameMode
 import org.bukkit.OfflinePlayer
 import org.bukkit.attribute.Attribute
@@ -7,19 +8,18 @@ import java.util.*
 
 data class GamePlayer(
     // プレイヤー本体
-    val offlinePlayer: OfflinePlayer,
+    private val offlinePlayer: OfflinePlayer,
+
+    val uuid: UUID,
 
     // 役職
     var role: Role,
 
     // 現在の陣営（デフォルトは役職の陣営）
-    var camp: Camp = role.camp,
+    var camp: Camp,
 
     // 生死状態
     var isAlive: Boolean = true,
-
-    // 特殊能力の使用制限フラグ
-    var abilityStatus: AbilityStatus = AbilityStatus.UNAVAILABLE,
 
     // 恋人フラグ（追加！）
     var isLovers: Boolean = false,
@@ -27,13 +27,13 @@ data class GamePlayer(
     //裁判官後任フラグ
     var isSaiban: Boolean = false,
 
+    var isHaitoku:Boolean = false,
+
     var Kishi: Boolean = false,
 
     var firstLoveTarget: GamePlayer? = null
 
 ) {
-    // 便利なショートカットプロパティ
-    val uuid: UUID = offlinePlayer.uniqueId
     val name: String = offlinePlayer.name ?: "Unknown"
 
     /**
@@ -42,7 +42,7 @@ data class GamePlayer(
      */
     fun resetState() {
         // オンライン中のプレイヤー実体を取得（オフラインならスキップ）
-        val player = offlinePlayer.player ?: return
+        val player = Bukkit.getPlayer(uuid) ?: return
 
         // 1. インベントリと装備の完全クリア
         player.inventory.clear()
@@ -65,5 +65,5 @@ data class GamePlayer(
     }
 
     val player: org.bukkit.entity.Player?
-        get() = offlinePlayer.player
+        get() = Bukkit.getPlayer(uuid)
 }

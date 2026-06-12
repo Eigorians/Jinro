@@ -2,7 +2,6 @@ package com.eastcompany.eastsub.jinro.manager
 
 import com.eastcompany.eastsub.jinro.Jinro
 import org.bukkit.Bukkit
-import org.bukkit.plugin.java.JavaPlugin
 
 object JinroTeleportManager {
     private val plugin = Jinro.instance
@@ -30,7 +29,7 @@ object JinroTeleportManager {
 
         // GameManagerが保持する本番参加者のPlayer実体を取得
         val activePlayers = JinroGameManager.gamePlayers.values.mapNotNull { gPlayer ->
-            gPlayer.offlinePlayer.player
+            gPlayer.player
         }.toMutableList()
 
         if (activePlayers.isEmpty()) return

@@ -1,11 +1,12 @@
-package com.eastcompany.eastsub.jinro.item
+package com.eastcompany.eastsub.jinro.item.job.list
 
 import com.eastcompany.eastsub.jinro.Jinro
-import com.eastcompany.eastsub.jinro.game.AbilityStatus
 import com.eastcompany.eastsub.jinro.game.Camp
 import com.eastcompany.eastsub.jinro.game.GamePlayer
 import com.eastcompany.eastsub.jinro.game.Role
+import com.eastcompany.eastsub.jinro.item.JinroInventory
 import com.eastcompany.eastsub.jinro.item.job.SpecialItem
+import com.eastcompany.eastsub.jinro.manager.JinroGameManager
 import com.eastcompany.eastsub.jinro.util.ClickTarget
 import com.eastcompany.eastsub.jinro.util.TargetFinder
 import org.bukkit.Material
@@ -14,7 +15,7 @@ import org.bukkit.entity.Player
 import org.bukkit.event.player.PlayerInteractEvent
 import org.bukkit.persistence.PersistentDataType
 
-class Kaitou_Item : SpecialItem() {
+class KaitouItem : SpecialItem() {
     override val tag = "kaitou_0"
     override val lore = listOf("対象の役職を盗む")
     override val material = Material.STICK
@@ -29,7 +30,7 @@ class Kaitou_Item : SpecialItem() {
         player: Player,
         gamePlayer: GamePlayer,
         event: PlayerInteractEvent
-    ) {
+    ): Boolean {
         // 冒頭：すでに使用不可フラグ（Byteの1）がPDCにあれば処理をキャンセルして終了
         val cooltimeKey = NamespacedKey(plugin, cooldown_model_key)
         val currentItem = player.inventory.itemInMainHand
@@ -37,41 +38,44 @@ class Kaitou_Item : SpecialItem() {
             val isCooltime = currentItem.itemMeta.persistentDataContainer.get(cooltimeKey, PersistentDataType.BYTE) ?: 0
 
             if (isCooltime == 1.toByte()) {
-                return
+                return false
             }
         }
 
         val targetFinder = TargetFinder(player, 4.0)
         val target = targetFinder.findTarget()
 
-        if (target !is ClickTarget.GamePlayerTarget) return
+        if (target !is ClickTarget.GamePlayerTarget) return false
 
         val targetGamePlayer = target.gamePlayer
 
-        val targetPlayer = targetGamePlayer.player ?: return
+        val targetPlayer = targetGamePlayer.player ?: return false
 
         //ポンコツだった場合
         if (gamePlayer.role != this.role) {
             val randomRole = Role.entries.filter { it != this.role }.random()
             player.sendMessage("あなたは ${targetPlayer.name} の役職を盗み、[${randomRole.roleName}] になりました。")
-            JinroInventory().createRoleBook(gamePlayer,player,randomRole)
-            return
+            JinroInventory().setRoleItems(gamePlayer,player,randomRole)
+            return true
         }
 
-        // === 怪盗の固有処理（役職の強奪とメッセージ送信） ===
         val stolenRole = targetGamePlayer.role
+        val stolenCamp = stolenRole.camp
 
-        targetGamePlayer.role = Role.MURABITO
-        targetGamePlayer.camp = Camp.VILLAGER
-        if(gamePlayer.camp != Camp.LOVERS && gamePlayer.camp != Camp.FOX) {
-            gamePlayer.camp = role.camp
+        gamePlayer.role = stolenRole
+        if (gamePlayer.camp != Camp.LOVERS && gamePlayer.camp != Camp.FOX) {
+            gamePlayer.camp = stolenCamp
         }
 
-        // 自分の役職を相手の役職に書き換える
-        gamePlayer.role = stolenRole
+        if (!targetGamePlayer.isLovers && !targetGamePlayer.isHaitoku) {
+            targetGamePlayer.role = Role.MURABITO
+        }
+        targetGamePlayer.camp = Camp.VILLAGER
 
         player.sendMessage("あなたは ${targetPlayer.name} の役職を盗み、[${stolenRole.roleName}] になりました。")
+        JinroInventory().setRoleItems(gamePlayer, player, gamePlayer.role)
 
-        JinroInventory().createRoleBook(gamePlayer,player,gamePlayer.role)
+        JinroGameManager.isCheckingEnabled = true
+        return true
     }
 }

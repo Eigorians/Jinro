@@ -1,7 +1,7 @@
 package com.eastcompany.eastsub.jinro.game
 
-import com.eastcompany.eastsub.jinro.manager.JinroGameManager
 import com.eastcompany.eastsub.jinro.manager.JinroGameEndManager
+import com.eastcompany.eastsub.jinro.manager.JinroGameManager
 
 class GameEndChecker(private val gameManager: JinroGameManager) {
 

@@ -1,15 +1,11 @@
 package com.eastcompany.eastsub.jinro.listener.task
 
 import com.eastcompany.eastsub.jinro.Jinro
-import com.eastcompany.eastsub.jinro.constant.JinroKeys
-import net.kyori.adventure.text.Component
-import org.bukkit.*
-import org.bukkit.entity.ArmorStand
-import org.bukkit.entity.BlockDisplay
-import org.bukkit.entity.Display
-import org.bukkit.entity.Entity
-import org.bukkit.entity.ItemDisplay
-import org.bukkit.entity.Player
+import org.bukkit.Bukkit
+import org.bukkit.Location
+import org.bukkit.Material
+import org.bukkit.NamespacedKey
+import org.bukkit.entity.*
 import org.bukkit.event.EventHandler
 import org.bukkit.event.Listener
 import org.bukkit.event.player.PlayerChangedWorldEvent
@@ -73,6 +69,9 @@ class ToolParticleTask(private val plugin: Jinro) : BukkitRunnable(), Listener {
                 Material.IRON_SWORD -> {
                     mapData.court?.let { loc -> requiredElements.add(Triple(loc, Material.IRON_BLOCK, true)) }
                 }
+                Material.NETHERITE_SWORD -> { // ✨ 追加: 処刑場ツール (防具立て形式・ネザーライトブロックを被せる)
+                    mapData.executionPlace?.let { loc -> requiredElements.add(Triple(loc, Material.NETHERITE_BLOCK, true)) }
+                }
 
                 // 💡 各資源ツールごとに、表示させたいブロックの見た目を指定
                 Material.POPPY -> {
@@ -86,6 +85,9 @@ class ToolParticleTask(private val plugin: Jinro) : BukkitRunnable(), Listener {
                 }
                 Material.OAK_LOG -> {
                     mapData.resourceWoods.forEach { loc -> requiredElements.add(Triple(loc, Material.OAK_LOG, false)) }
+                }
+                Material.WHEAT -> { // ✨ 追加: 小麦ツール (ItemDisplay形式・小麦ブロック/アイテムをそのまま表示)
+                    mapData.resourceWheats.forEach { loc -> requiredElements.add(Triple(loc, Material.WHEAT, false)) }
                 }
                 else -> {
                     clearPlayerDisplays(player)
@@ -122,14 +124,14 @@ class ToolParticleTask(private val plugin: Jinro) : BukkitRunnable(), Listener {
 
                     spawnLoc.world.spawn(spawnLoc, ItemDisplay::class.java) { itemDisplay ->
                         // 1. アイテムメタの設定 (1.21.4以降の itemModel に対応)
-                        val item = ItemStack(material).apply {
+                        val itemStack = ItemStack(material).apply {
                             itemMeta = itemMeta?.apply {
-                                NamespacedKey.fromString("minecraft:select_block")?.let { modelKey ->
+                                NamespacedKey.fromString("minecraft:other/select_block")?.let { modelKey ->
                                     this.itemModel = modelKey
                                 }
                             }
                         }
-                        itemDisplay.setItemStack(item)
+                        itemDisplay.setItemStack(itemStack)
 
                         itemDisplay.viewRange = 10.0f // view_range:10f
 

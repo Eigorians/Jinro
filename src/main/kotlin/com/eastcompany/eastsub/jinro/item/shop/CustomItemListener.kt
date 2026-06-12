@@ -1,7 +1,6 @@
 package com.eastcompany.eastsub.jinro.item.shop
 
 import com.eastcompany.eastsub.jinro.game.item.CustomItem
-import net.kyori.adventure.text.TextComponent
 import org.bukkit.event.EventHandler
 import org.bukkit.event.Listener
 import org.bukkit.event.block.Action

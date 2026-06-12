@@ -2,7 +2,6 @@ package com.eastcompany.eastsub.jinro.constant
 
 import com.eastcompany.eastsub.jinro.Jinro
 import org.bukkit.NamespacedKey
-import org.bukkit.plugin.java.JavaPlugin
 
 object JinroKeys {
     private val plugin: Jinro get() = Jinro.instance

@@ -1,5 +1,6 @@
 package com.eastcompany.eastsub.jinro
 
+import com.eastcompany.eastsub.jinro.command.VoteCommand
 import com.eastcompany.eastsub.jinro.command.jinro.JinroCommand
 import com.eastcompany.eastsub.jinro.command.jinroclick.JinroClickCommand
 import com.eastcompany.eastsub.jinro.config.JinroConfigManager
@@ -9,10 +10,12 @@ import com.eastcompany.eastsub.jinro.item.shop.CustomItemListener
 import com.eastcompany.eastsub.jinro.listener.MapToolListener
 import com.eastcompany.eastsub.jinro.listener.task.ToolParticleTask
 import com.eastcompany.eastsub.jinro.manager.JinroGameManager
+import com.eastcompany.eastsub.jinro.manager.JinroGameManager.gamePlayers
 import com.eastcompany.eastsub.jinro.manager.JinroMatchManager
 import com.eastcompany.eastsub.jinro.manager.JinroScoreboardManager
 import io.papermc.paper.command.brigadier.Commands
 import io.papermc.paper.plugin.lifecycle.event.types.LifecycleEvents
+import org.bukkit.GameMode
 import org.bukkit.plugin.java.JavaPlugin
 
 class Jinro : JavaPlugin() {
@@ -42,6 +45,7 @@ class Jinro : JavaPlugin() {
 
         val manager = this.lifecycleManager
         roleConfigManager = RoleConfigManager(this)
+
         // コマンド登録のイベントハンドラ
         manager.registerEventHandler(LifecycleEvents.COMMANDS) { event ->
             val commands: Commands = event.registrar()
@@ -56,6 +60,13 @@ class Jinro : JavaPlugin() {
             commands.register(
                 JinroClickCommand.create().build(),
                 "UIクリックイベント処理用コマンド"
+            )
+
+            // ─── 💡 3. /vote コマンドの登録を追加 ───
+            commands.register(
+                VoteCommand.create().build(),
+                "裁判用の投票コマンド",
+                listOf("v") // 必要であればエイリアス（/v）も設定可能
             )
         }
 
@@ -76,6 +87,21 @@ class Jinro : JavaPlugin() {
     override fun onDisable() {
         // 💡 ✨【常時ストップ対策】プラグインが無効化されるときは、ゲームが募集中でも本番中でも常に完全停止させる
         // 各reset()の内部でカウントダウンタスク、BossBar、本編TimeManagerタイマーが漏れなく消滅します
+
+        val config = configManager.gameConfig
+        val mapData = config.mapData[config.selectedMap]
+        val lobbyLocation = mapData?.lobby
+        gamePlayers.values.forEach { gPlayer ->
+            val player = gPlayer.player ?: return@forEach
+            lobbyLocation?.let { player.teleport(it) }
+                player.teleport(player.world.spawnLocation)
+            player.gameMode = GameMode.SURVIVAL
+            player.health = 20.0
+            player.foodLevel = 20
+            player.activePotionEffects.forEach { effect -> player.removePotionEffect(effect.type) }
+            player.inventory.clear()
+        }
+
         JinroMatchManager.reset()
         JinroGameManager.reset()
 

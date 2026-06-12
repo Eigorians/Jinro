@@ -1,6 +1,8 @@
 package com.eastcompany.eastsub.jinro.game.trap
 
+import com.eastcompany.eastsub.jinro.config.TrapperConfig
 import com.eastcompany.eastsub.jinro.game.Camp
+import com.eastcompany.eastsub.jinro.game.Role
 import com.eastcompany.eastsub.jinro.item.job.avility.TrapData
 import com.eastcompany.eastsub.jinro.manager.JinroGameManager
 import org.bukkit.Bukkit
@@ -42,7 +44,7 @@ class TrapManager(private val plugin: JavaPlugin) {
 
         // 1人当たりの最大設置数制限 (上限4個) をチェック
         val currentPlacedCount = traps.values.count { it.ownerUuid == player.uniqueId }
-        if (currentPlacedCount >= 4) {
+        if (currentPlacedCount >= (Role.TRAPPER.config as TrapperConfig).pitfallMax) {
             player.sendMessage("罠はこれ以上設置できない (現在の設置数: ${currentPlacedCount}個、上限: 4個)")
             return false
         }
@@ -200,11 +202,13 @@ class TrapManager(private val plugin: JavaPlugin) {
     private fun showTrapParticles(trap: TrapData, loc: Location) {
         if (trap.isInactive) return
 
-        for (onlinePlayer in Bukkit.getOnlinePlayers()) {
-            val gp = JinroGameManager.gamePlayers[onlinePlayer.uniqueId]
+        for (gp in JinroGameManager.gamePlayers.values) {
+
+            val onlinePlayer = gp.player ?: continue
+
             var shouldSee = false
 
-            val isSpectator = gp == null || !gp.isAlive
+            val isSpectator = !gp.isAlive
 
             if (!trap.isDummy) {
                 if (isSpectator) {
@@ -215,7 +219,7 @@ class TrapManager(private val plugin: JavaPlugin) {
                     }
                 }
             } else {
-                if (isSpectator || onlinePlayer.uniqueId == trap.ownerUuid) {
+                if (isSpectator || gp.uuid == trap.ownerUuid) {
                     shouldSee = true
                 }
             }

@@ -2,37 +2,40 @@ package com.eastcompany.eastsub.jinro.config
 
 import com.eastcompany.eastsub.jinro.game.Role
 
+// すべてのConfigをEnumで統一して扱うためのインターフェース
+interface IRoleConfig
+
+// 設定を持たない役職用の空Config
+object EmptyConfig : IRoleConfig
+
 data class RoleConfig(
-    // --- 既存の役職 ---
-    val werewolf: WerewolfConfig,
+    val jinro: JinroConfig,
     val assassin: AssassinConfig,
     val shuffler: ShufflerConfig,
     val trapper: TrapperConfig,
-    val seer: SeerConfig,
-    val medium: MediumConfig,
-
-    // --- 追加の役職 ---
-    val knight: KnightConfig,
-    val cleaner: CleanerConfig,
+    val uranai: UranaiConfig,
+    val reinou: ReinouConfig,
+    val shaman: ShamanConfig,
+    val kishi: KishiConfig,
+    val soujiya: SoujiyaConfig,
     val ponkotsu: PonkotsuConfig,
-    val judge: JudgeConfig,
+    val saiban: SaibanConfig,
     val magicalGirl: MagicalGirlConfig
 )
 
-// 既存の役職のデータクラス（省略せずに記述）
-data class WerewolfConfig(val slashDays: Int, val slashMax: Int, val roarSeconds: Int, val roarMax: Int)
-data class AssassinConfig(val slashDays: Int, val slashMax: Int)
-data class ShufflerConfig(val slashDays: Int, val slashMax: Int, val shuffleSeconds: Int, val shuffleMax: Int)
-data class TrapperConfig(val pitfallSeconds: Int, val pitfallMax: Int, val maxSimultaneous: Int)
-data class SeerConfig(val cooldownDays: Int, val maxUses: Int)
-data class MediumConfig(val cooldownSeconds: Int, val maxUses: Int)
-
-// 新規追加のデータクラス
-data class KnightConfig(val cooldownSeconds: Int, val maxUses: Int)
-data class CleanerConfig(val cooldownDays: Int, val maxUses: Int)
-data class PonkotsuConfig(
-    val isWerewolfRole: Boolean,
-    val selectableRoles: List<Role> // 変換済みのRoleリストを保持
-)
-data class JudgeConfig(val durationSeconds: Int, val skipHanging: Boolean, val vanishGraveAfterTrial: Boolean)
-data class MagicalGirlConfig(val isDummyRole: Boolean)
+// 💡 役職Enumの名前に完全に合わせたConfigクラス定義
+data class JinroConfig(val slashDays: Int, val slashMax: Int, val roarSeconds: Int, val roarMax: Int) : IRoleConfig
+data class AssassinConfig(val slashDays: Int, val slashMax: Int) : IRoleConfig
+data class ShufflerConfig(val slashDays: Int, val slashMax: Int, val shuffleSeconds: Int, val shuffleMax: Int) : IRoleConfig
+data class TrapperConfig(val pitfallSeconds: Int, val pitfallMax: Int, val maxSimultaneous: Int) : IRoleConfig
+data class UranaiConfig(val cooldownDays: Int, val maxUses: Int) : IRoleConfig
+data class ReinouConfig(val cooldownDays: Int, val maxUses: Int) : IRoleConfig
+data class ShamanConfig(val cooldownDays: Int, val maxUses: Int) : IRoleConfig
+data class KishiConfig(val cooldownDays: Int, val maxUses: Int) : IRoleConfig
+data class SoujiyaConfig(val cooldownDays: Int, val maxUses: Int) : IRoleConfig
+data class PonkotsuConfig(val isWerewolfRole: Boolean, val selectableRoles: List<Role>) : IRoleConfig
+data class SaibanConfig(val durationSeconds: Int, val skipHanging: Boolean, val vanishGraveAfterTrial: Boolean) : IRoleConfig
+data class MagicalGirlConfig(
+    val isDummyRole: Boolean,
+    val selectableRoles: List<Role> // 💡 追加
+) : IRoleConfig

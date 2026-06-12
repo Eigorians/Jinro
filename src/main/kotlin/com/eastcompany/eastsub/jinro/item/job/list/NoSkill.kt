@@ -1,4 +1,4 @@
-package com.eastcompany.eastsub.jinro.item
+package com.eastcompany.eastsub.jinro.item.job.list
 
 import com.eastcompany.eastsub.jinro.game.Role
 import com.eastcompany.eastsub.jinro.item.job.SpecialItem

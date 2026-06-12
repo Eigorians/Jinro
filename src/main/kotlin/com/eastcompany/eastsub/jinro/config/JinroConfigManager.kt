@@ -46,25 +46,28 @@ class JinroConfigManager(private val plugin: JavaPlugin) {
         val loadedMapList = config.getStringList("settings.map-list").ifEmpty { listOf("ノーマル") }
         val loadedSelectedMap = config.getString("settings.selected-map", "ノーマル") ?: "ノーマル"
 
-        // --- マップ詳細データ(座標リスト)の読み込み処理 ⚠️追加 ---
+        // --- マップ詳細データ(座標リスト)の読み込み処理 ---
         val loadedMapData = mutableMapOf<String, MapData>()
         val mapsSection = config.getConfigurationSection("maps")
 
-        // リストに登録されている全マップのデータを走査して組み立てる
         for (mapName in loadedMapList) {
             val section = mapsSection?.getConfigurationSection(mapName)
 
-            // 文字列からLocationへ変換
+            // 単一座標の読み込み
             val lobby = section?.getString("lobby")?.let { parseLocation(it) }
+            val court = section?.getString("court")?.let { parseLocation(it) }
+            val executionPlace = section?.getString("execution-place")?.let { parseLocation(it) } // ✨ 追加
+
+            // 複数座標（リスト）の読み込み
             val spawns = section?.getStringList("spawns")?.mapNotNull { parseLocation(it) } ?: emptyList()
             val shops = section?.getStringList("shops")?.mapNotNull { parseLocation(it) } ?: emptyList()
-            val court = section?.getString("court")?.let { parseLocation(it) }
-            val resourceLocations = section?.getStringList("resources")?.mapNotNull { parseLocation(it) } ?: emptyList()
 
+            // 各資源の読み込み
             val flowers = section?.getStringList("resources.flowers")?.mapNotNull { parseLocation(it) } ?: emptyList()
             val chests = section?.getStringList("resources.chests")?.mapNotNull { parseLocation(it) } ?: emptyList()
             val irons = section?.getStringList("resources.irons")?.mapNotNull { parseLocation(it) } ?: emptyList()
             val woods = section?.getStringList("resources.woods")?.mapNotNull { parseLocation(it) } ?: emptyList()
+            val wheats = section?.getStringList("resources.wheats")?.mapNotNull { parseLocation(it) } ?: emptyList() // ✨ 追加
 
             val data = MapData(
                 lobby = lobby,
@@ -72,10 +75,12 @@ class JinroConfigManager(private val plugin: JavaPlugin) {
                 shops = shops,
                 court = court,
                 undergroundY = if (section?.contains("underground-y") == true) section.getInt("underground-y") else null,
+                executionPlace = executionPlace, // ✨ 反映
                 resourceFlowers = flowers,
                 resourceChests = chests,
                 resourceIrons = irons,
-                resourceWoods = woods
+                resourceWoods = woods,
+                resourceWheats = wheats // ✨ 反映
             )
             loadedMapData[mapName] = data
         }
@@ -89,7 +94,7 @@ class JinroConfigManager(private val plugin: JavaPlugin) {
             fixedWerewolfCount = config.getInt("settings.fixed-werewolf-count", 1),
             registeredRoles = rolesMap,
             shopPrices = pricesMap,
-            mapData = loadedMapData // ⚠️ 反映
+            mapData = loadedMapData
         )
     }
 
@@ -131,7 +136,7 @@ class JinroConfigManager(private val plugin: JavaPlugin) {
             config.set("settings.shop-prices.$itemKey", price)
         }
 
-        // --- マップ詳細データ(座標リスト)の保存処理 ⚠️追加 ---
+        // --- マップ詳細データ(座標リスト)の保存処理 ---
         config.set("maps", null)
         gameConfig.mapData.forEach { (mapName, data) ->
             val path = "maps.$mapName"
@@ -141,12 +146,14 @@ class JinroConfigManager(private val plugin: JavaPlugin) {
             config.set("$path.shops", data.shops.mapNotNull { serializeLocation(it) }.ifEmpty { null })
             config.set("$path.court", serializeLocation(data.court))
             config.set("$path.underground-y", data.undergroundY)
+            config.set("$path.execution-place", serializeLocation(data.executionPlace)) // ✨ 追加
 
             // 💡 種類ごとにコンフィグの階層を分けて保存
             config.set("$path.resources.flowers", data.resourceFlowers.mapNotNull { serializeLocation(it) }.ifEmpty { null })
             config.set("$path.resources.chests", data.resourceChests.mapNotNull { serializeLocation(it) }.ifEmpty { null })
             config.set("$path.resources.irons", data.resourceIrons.mapNotNull { serializeLocation(it) }.ifEmpty { null })
             config.set("$path.resources.woods", data.resourceWoods.mapNotNull { serializeLocation(it) }.ifEmpty { null })
+            config.set("$path.resources.wheats", data.resourceWheats.mapNotNull { serializeLocation(it) }.ifEmpty { null }) // ✨ 追加
         }
 
         plugin.saveConfig()
@@ -154,7 +161,6 @@ class JinroConfigManager(private val plugin: JavaPlugin) {
 
     private fun serializeLocation(loc: Location?): String? {
         if (loc == null) return null
-        // ワールド名,x,y,z,yaw,pitch の形式で保存
         return "${loc.world?.name},${loc.x},${loc.y},${loc.z},${loc.yaw},${loc.pitch}"
     }
 }

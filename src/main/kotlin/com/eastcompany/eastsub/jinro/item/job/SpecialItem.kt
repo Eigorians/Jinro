@@ -1,6 +1,8 @@
 package com.eastcompany.eastsub.jinro.item.job
 
 import com.eastcompany.eastsub.jinro.Jinro
+import com.eastcompany.eastsub.jinro.config.AbilityStatus
+import com.eastcompany.eastsub.jinro.config.AbilityValues
 import com.eastcompany.eastsub.jinro.constant.JinroKeys
 import com.eastcompany.eastsub.jinro.game.GamePlayer
 import com.eastcompany.eastsub.jinro.game.Role
@@ -22,18 +24,21 @@ abstract class SpecialItem {
     abstract val lore: List<String>
     abstract val role: Role
     abstract val model_key: String
-    // 💡 追加：クールダウン状態のモデルキー・PDC判定用キー
     abstract val cooldown_model_key: String
 
     open val material: Material = Material.STICK
-
     private val plugin: Jinro get() = Jinro.instance
+    open val syncedCooldownTags: List<String> = emptyList()
 
-    /**
-     * 通常状態のItemStackを生成する
-     */
+    fun getAbilityValues(): AbilityValues {
+        val abilityValues = Jinro.instance.roleConfigManager.getAbilityValues(tag)
+
+        if(abilityValues.maxUses == 0)abilityValues.denymaxUsess = true
+
+        return Jinro.instance.roleConfigManager.getAbilityValues(tag) ?: AbilityValues()
+    }
+
     fun create(): ItemStack {
-
         return ItemStack(material).apply {
             itemMeta = itemMeta?.apply {
                 this.displayName(Component.text(this@SpecialItem.displayName))
@@ -53,25 +58,16 @@ abstract class SpecialItem {
         }
     }
 
-    /**
-     * クールダウン状態（使用不能）のItemStackを生成する
-     */
     fun createCooldownItem(): ItemStack {
-        // 💡 cooldown_model_key をそのままPDCキー名として使用
         val cooltimeKey = NamespacedKey(plugin, this.cooldown_model_key)
-
         return ItemStack(material).apply {
             itemMeta = itemMeta?.apply {
-                this.displayName(Component.text(this@SpecialItem.displayName + "　-使用不能-"))
+                this.displayName(Component.text(this@SpecialItem.displayName + " -使用不能-"))
                 this.lore(this@SpecialItem.lore.map { Component.text(it) })
 
-                // 1. マネージャー認識用の元のタグを保持
                 this.persistentDataContainer.set(JinroKeys.ITEM_TAG, PersistentDataType.STRING, this@SpecialItem.tag)
-
-                // 2. 使用不可フラグ（Byteの1）をPDCに埋め込む
                 this.persistentDataContainer.set(cooltimeKey, PersistentDataType.BYTE, 1.toByte())
 
-                // 3. cooldown_model_key から item_model を設定
                 val fullModelString = if (this@SpecialItem.cooldown_model_key.contains(":")) {
                     this@SpecialItem.cooldown_model_key
                 } else {
@@ -85,20 +81,34 @@ abstract class SpecialItem {
         }
     }
 
-    // 💡 追加: 試合中に特定の役職アイテムを捨てるのをキャンセルする
     @EventHandler
     fun onPlayerDropItem(event: PlayerDropItemEvent) {
         if (!JinroGameManager.isGameRunning) return
-
         val itemStack = event.itemDrop.itemStack
         val meta = itemStack.itemMeta ?: return
 
-        // 💡 1行でスッキリ判定できるようになります！
         if (meta.persistentDataContainer.has(JinroKeys.ITEM_TAG, PersistentDataType.STRING)) {
             event.isCancelled = true
             event.player.sendMessage(Component.text("⚠️ 試合中に役職専用アイテムを捨てることはできません。", NamedTextColor.RED))
         }
     }
 
-    open fun onRightClick(player: Player, gamePlayer: GamePlayer, event: PlayerInteractEvent) {}
+    /**
+     * 💡 使用可能かどうかの条件チェック（回数制限・クールダウン日数）
+     */
+    fun canUse(status: AbilityStatus): Boolean {
+        if (getAbilityValues().denymaxUsess && getAbilityValues().maxUses > 0) {
+            if (status.useCount >= getAbilityValues().maxUses) return false
+        }
+        if (status.daysSinceLastUse < getAbilityValues().cooldownDays) {
+            return false
+        }
+        return true
+    }
+
+    open fun onRightClick(player: Player, gamePlayer: GamePlayer, event: PlayerInteractEvent): Boolean {
+        return false
+    }
+
+
 }

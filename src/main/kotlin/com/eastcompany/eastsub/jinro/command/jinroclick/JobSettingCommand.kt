@@ -26,14 +26,14 @@ class JobSettingCommand : SubCommand {
                 sender.sendMessage(Component.text(""))
             }
 
-            sender.sendMessage(Component.text("\uF004\n"))
+            sender.sendMessage(Component.text("\uF004"))
 
             // ─── グループ定義（背徳者と村人を除外） ───
             val selectableRoles = Role.entries.filter { it != Role.MURABITO }
 
             val groups = listOf(
-                GroupData(Camp.VILLAGER, "村人陣営", NamedTextColor.GREEN, selectableRoles.filter { it.camp == Camp.VILLAGER }),
                 GroupData(Camp.JINRO, "人狼陣営", NamedTextColor.RED, selectableRoles.filter { it.camp == Camp.JINRO || it.camp == Camp.KYOJIN }),
+                GroupData(Camp.VILLAGER, "村人陣営", NamedTextColor.GREEN, selectableRoles.filter { it.camp == Camp.VILLAGER }),
                 GroupData(Camp.GRIM_REAPER, "第三陣営", NamedTextColor.LIGHT_PURPLE, selectableRoles.filter { it.camp != Camp.VILLAGER && it.camp != Camp.JINRO && it.camp != Camp.KYOJIN })
             )
 

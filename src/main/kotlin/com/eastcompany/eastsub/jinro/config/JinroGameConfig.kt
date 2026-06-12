@@ -22,7 +22,6 @@ data class JinroGameConfig(
     ),
 
     // ✨ 追加: 価格の変更判定に使うための「デフォルトの価格（初期値）」
-    // 基準値として比較するだけなので、変更不可の val で定義します
     val defaultShopPrices: Map<String, Int> = mapOf(
         "bread_1" to 1, "bread_5" to 2, "wood_sword" to 5, "iron_sword" to 5,
         "bow" to 5, "arrow" to 1, "axe" to 1, "pickaxe" to 1, "smoke" to 3,
@@ -34,7 +33,7 @@ data class JinroGameConfig(
 )
 
 /**
- * 1つのマップ内に紐づくツール座標のデータ構造 (String型で座標を保持)
+ * 1つのマップ内に紐づくツール座標のデータ構造
  */
 data class MapData(
     var lobby: org.bukkit.Location? = null,
@@ -42,10 +41,12 @@ data class MapData(
     var shops: List<org.bukkit.Location> = emptyList(),
     var court: org.bukkit.Location? = null,
     var undergroundY: Int? = null,
+    var executionPlace: org.bukkit.Location? = null, // ✨ 追加: 処刑用座標
 
-    // 💡 4つの資源ごとにリストを分離
+    // 💡 5つの資源ごとにリストを分離
     var resourceFlowers: List<org.bukkit.Location> = emptyList(),
     var resourceChests: List<org.bukkit.Location> = emptyList(),
     var resourceIrons: List<org.bukkit.Location> = emptyList(),
-    var resourceWoods: List<org.bukkit.Location> = emptyList()
+    var resourceWoods: List<org.bukkit.Location> = emptyList(),
+    var resourceWheats: List<org.bukkit.Location> = emptyList() // ✨ 追加: 小麦の資源
 )

@@ -104,7 +104,7 @@ object TntBombItem : CustomItem() {
         world.spawnParticle(org.bukkit.Particle.SMOKE, loc, 20, 0.5, 0.5, 0.5, 0.0)
 
         // サウンド再生 [cite: 1]
-        world.playSound(loc, org.bukkit.Sound.ENTITY_GENERIC_EXPLODE, 1.0f, 1.0f)
+        world.playSound(loc, org.bukkit.Sound.ENTITY_GENERIC_EXPLODE, 1.3f, 1.3f)
 
         // 距離に応じた正確なダメージ減衰処理 (explosion.mcfunction の距離判定を再現) [cite: 1, 2]
         val radius = 5.0

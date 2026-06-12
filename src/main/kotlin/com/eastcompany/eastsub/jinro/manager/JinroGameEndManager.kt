@@ -2,17 +2,21 @@ package com.eastcompany.eastsub.jinro.manager
 
 import com.eastcompany.eastsub.jinro.Jinro
 import com.eastcompany.eastsub.jinro.game.Camp
+import com.eastcompany.eastsub.jinro.manager.JinroGameManager.gamePlayers
 import net.kyori.adventure.key.Key
 import net.kyori.adventure.text.Component
 import net.kyori.adventure.title.Title
 import org.bukkit.Bukkit
 import org.bukkit.GameMode
+import org.bukkit.Material
+import org.bukkit.NamespacedKey
+import org.bukkit.inventory.ItemStack
 import org.bukkit.scheduler.BukkitRunnable
 import java.time.Duration
 
 object JinroGameEndManager {
 
-    private val roleViewFont = Key.key("minecraft:role_view")
+    private val role_view = Key.key("minecraft:role_view")
     private val resultview = Key.key("minecraft:result")
 
     /**
@@ -22,25 +26,15 @@ object JinroGameEndManager {
     fun endGame(winnerCamp: Camp?) {
         val resultChar = winnerCamp?.result ?: "Z"
 
-        // ─── 🎬 演出1: 画面暗転用タイトルの構築 ───
-        val blackScreenTimes = Title.Times.times(
-            Duration.ofMillis(200),  // パッと暗転させるための短いフェードイン
-            Duration.ofMillis(800),  // 少しの間、真っ黒に保つ
-            Duration.ofMillis(500)   // 次の文字表示に向けてフェードアウト
-        )
-        // メインタイトルに暗転文字を設定
-        val blackScreenTitle = Title.title(
-            Component.text("\uE000").font(roleViewFont),
-            Component.empty(),
-            blackScreenTimes
-        )
+        val blackScreenTitle = Title.title(Component.text("\uE000").font(role_view), Component.empty())
 
         // ─── 🎬 演出2: 勝敗結果（リザルトリソース）タイトルの構築 ───
         val resultTimes = Title.Times.times(
-            Duration.ofMillis(500),  // 暗転から浮かび上がらせる
+            Duration.ofMillis(0),  // 暗転から浮かび上がらせる
             Duration.ofMillis(5000), // 勝利画面をしっかり5秒間見せる
             Duration.ofMillis(1000)  // ゆっくり消えてロビーの景色に戻す
         )
+
         // 💡 変更点: resultChar（陣営画像）を「メインタイトル」に設定
         val victoryTitle = Title.title(
             Component.text(resultChar).font(resultview),
@@ -59,23 +53,35 @@ object JinroGameEndManager {
         }
 
         // ─── 👥 全プレイヤーへの初期処理（暗転とテレポート） ───
-        Bukkit.getOnlinePlayers().forEach { player ->
-            // ① まず画面を真っ黒にする
-            player.showTitle(blackScreenTitle)
+        gamePlayers.values.forEach { gPlayer ->
+            val player = gPlayer.player ?: return@forEach
+                player.showTitle(blackScreenTitle)
 
-            // ② 暗転中にロビーへテレポートして、移動の瞬間を見せないようにする
-            if (lobbyLocation != null) {
-                player.teleport(lobbyLocation)
-            } else {
-                player.teleport(player.world.spawnLocation)
-            }
+                plugin.server.scheduler.runTaskLater(plugin, Runnable {
+                    if (!player.isOnline) return@Runnable
+                    if (lobbyLocation != null) {
+                        player.teleport(lobbyLocation)
+                    } else {
+                        player.teleport(player.world.spawnLocation)
+                    }
+                    player.gameMode = GameMode.SURVIVAL
+                    player.health = 20.0
+                    player.foodLevel = 20
+                    player.activePotionEffects.forEach { effect -> player.removePotionEffect(effect.type) }
+                    player.inventory.clear()
+                    if (gPlayer.camp == winnerCamp) { // Kotlinでは.equals()より == の方が推奨されます
+                        val item = ItemStack(Material.STICK).apply {
+                            itemMeta = itemMeta?.apply {
+                                val fullModelString = "minecraft:hat/${winnerCamp.hat}"
+                                NamespacedKey.fromString(fullModelString)?.let { modelKey ->
+                                    this.itemModel = modelKey
+                                }
+                            }
+                        }
 
-            // ③ プレイヤーのステータス完全リセット
-            player.gameMode = GameMode.SURVIVAL
-            player.health = 20.0
-            player.foodLevel = 20
-            player.activePotionEffects.forEach { effect -> player.removePotionEffect(effect.type) }
-            player.inventory.clear()
+                        gPlayer.player?.inventory?.setHelmet(item)
+                    }
+                }, 20L)
         }
 
         // ─── ⏱️ 遅延タスク: 暗転が完了したタイミングでリザルト文字を表示 ───
@@ -86,7 +92,7 @@ object JinroGameEndManager {
                     player.showTitle(victoryTitle)
                 }
             }
-        }.runTaskLater(plugin, 10L)
+        }.runTaskLater(plugin, 120L)
 
         // ─── ⚙️ システム側のデータを一括リセット ───
         JinroMatchManager.reset()

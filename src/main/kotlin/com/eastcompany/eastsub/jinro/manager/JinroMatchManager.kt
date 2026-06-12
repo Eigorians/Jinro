@@ -135,7 +135,8 @@ object JinroMatchManager {
         return data.lobby != null &&
                 data.spawns.isNotEmpty() &&
                 data.shops.isNotEmpty() &&
-                data.court != null
+                data.court != null &&
+                data.executionPlace !=  null
     }
 
     private fun sendCountdownTitle(character: String) {

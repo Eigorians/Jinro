@@ -1,25 +1,19 @@
 package com.eastcompany.eastsub.jinro.manager
 
 import com.eastcompany.eastsub.jinro.Jinro
-import com.eastcompany.eastsub.jinro.game.GameEndChecker
-import com.eastcompany.eastsub.jinro.game.GamePlayer
-import com.eastcompany.eastsub.jinro.game.JinroPhase
-import com.eastcompany.eastsub.jinro.game.ResourceManager
-import com.eastcompany.eastsub.jinro.game.Role
+import com.eastcompany.eastsub.jinro.game.*
 import com.eastcompany.eastsub.jinro.game.trap.TrapManager
 import com.eastcompany.eastsub.jinro.item.JinroInventory
 import com.eastcompany.eastsub.jinro.item.other.DummyItem
-import com.eastcompany.eastsub.jinro.item.other.RoleBookManager
 import com.eastcompany.eastsub.jinro.item.shop.ItemRegistry
 import com.eastcompany.eastsub.jinro.listener.JinroPlayerListener
-import com.eastcompany.eastsub.jinro.listener.ResourceListener // 💡 追加
+import com.eastcompany.eastsub.jinro.listener.ResourceListener
 import net.kyori.adventure.key.Key
 import net.kyori.adventure.text.Component
 import net.kyori.adventure.text.format.NamedTextColor
 import net.kyori.adventure.text.format.TextDecoration
 import net.kyori.adventure.title.Title
 import org.bukkit.Bukkit
-import org.bukkit.Bukkit.broadcastMessage
 import org.bukkit.NamespacedKey
 import org.bukkit.event.HandlerList
 import org.bukkit.persistence.PersistentDataType
@@ -33,7 +27,6 @@ object JinroGameManager {
     private val role_view = Key.key("minecraft:role_view")
 
     private var gameListener: JinroPlayerListener? = null
-    // ─── 💡 資源用リスナーのインスタンスを保持する変数を追加 ───
     private var resourceListener: ResourceListener? = null
 
     val gamePlayers = mutableMapOf<UUID, GamePlayer>()
@@ -45,6 +38,7 @@ object JinroGameManager {
 
     var currentPhase: JinroPhase = JinroPhase.FIRST_DAY
     var currentDayCount: Int = 1
+    var isCheckingEnabled = true
 
     fun startGame(finalParticipants: Set<UUID>, finalSpectators: Set<UUID>) {
         isGameRunning = true
@@ -53,23 +47,31 @@ object JinroGameManager {
         gamePlayers.clear()
         activeSpectators.clear()
 
+        // ─── 💡 チームの初期化（前回のゴミが残っていた場合の安全対策） ───
+        JinroTeamManager.removeAllJinroTeams()
+
         if (gameListener == null) {
             gameListener = JinroPlayerListener()
             Bukkit.getPluginManager().registerEvents(gameListener!!, plugin)
         }
 
-        // ─── 💡 ゲーム開始時に資源リスナーを動的に登録 ───
         if (resourceListener == null) {
             resourceListener = ResourceListener(plugin)
             Bukkit.getPluginManager().registerEvents(resourceListener!!, plugin)
         }
 
+        // ─── 💡 観戦者チームの事前作成 ───
+        JinroTeamManager.createSpectatorTeam()
+
         finalParticipants.forEach { uuid ->
             val player = Bukkit.getPlayer(uuid)
             if (player != null && player.isOnline) {
-                val gamePlayer = GamePlayer(offlinePlayer = player, role = Role.MURABITO)
+                val gamePlayer = GamePlayer(offlinePlayer = player, player.uniqueId , role = Role.MURABITO , camp = Camp.VILLAGER)
                 gamePlayer.resetState()
                 gamePlayers[uuid] = gamePlayer
+
+                // ─── 💡 プレイヤー個別チームの作成 & 参加 ───
+                JinroTeamManager.createAndJoinPlayerTeam(player)
             }
         }
 
@@ -77,6 +79,8 @@ object JinroGameManager {
             val player = Bukkit.getPlayer(uuid)
             if (player != null && player.isOnline) {
                 activeSpectators.add(uuid)
+                // ─── 💡 観戦チームへの加入 ───
+                JinroTeamManager.joinSpectatorTeam(player)
             }
         }
 
@@ -88,7 +92,6 @@ object JinroGameManager {
 
         val endChecker = GameEndChecker(this)
 
-        // 💡 修正: 新しい判定メソッドを呼び出す
         if (endChecker.isInitialStateInvalid()) {
             reset()
             broadcastMessage(
@@ -96,8 +99,6 @@ object JinroGameManager {
             )
             return
         }
-
-        JinroTeleportManager.teleportPlayersToGamePositions()
 
         JinroTeleportManager.teleportPlayersToGamePositions()
         ShopManager.setupShops()
@@ -119,14 +120,32 @@ object JinroGameManager {
     }
 
     private fun setInventory() {
+        val roleConfig = plugin.roleConfigManager.roleData
+        val gameConfig = plugin.configManager.gameConfig
+
+        val activeRoles = gameConfig.registeredRoles.filterValues { it > 0 }.keys
+
         gamePlayers.values.forEach { gPlayer ->
-            val player = gPlayer.offlinePlayer.player ?: return@forEach
-            val personalRoleBook = RoleBookManager.createRoleBook(gPlayer.role)
+            val player = gPlayer.player ?: return@forEach
 
             player.inventory.setItem(0, ItemRegistry.get("axe")?.create())
             player.inventory.setItem(1, ItemRegistry.get("pickaxe")?.create())
-            // 7番と8番のスロットに固有アイテムをセット
-            JinroInventory().createRoleBook(gPlayer,player,gPlayer.role)
+
+            when (gPlayer.role) {
+                Role.PONKOTSU -> {
+                    val validRoles = roleConfig.ponkotsu.selectableRoles.filter { it in activeRoles }
+                    val fakeRole = if (validRoles.isNotEmpty()) validRoles.random() else Role.MURABITO
+                    JinroInventory().setRoleItems(gPlayer, player, fakeRole)
+                }
+                Role.MAGICAL_GIRL -> {
+                    val validRoles = roleConfig.magicalGirl.selectableRoles.filter { it in activeRoles }
+                    val fakeRole = if (validRoles.isNotEmpty()) validRoles.random() else Role.MURABITO
+                    JinroInventory().setRoleItems(gPlayer, player, fakeRole)
+                }
+                else -> {
+                    JinroInventory().setRoleItems(gPlayer, player, gPlayer.role)
+                }
+            }
 
             val dummyItem = DummyItem.create()
             for (slot in 9..35) {
@@ -143,7 +162,7 @@ object JinroGameManager {
         )
 
         gamePlayers.values.forEach { gPlayer ->
-            val player = gPlayer.offlinePlayer.player ?: return@forEach
+            val player = gPlayer.player ?: return@forEach
             val mainTitleComponent = Component.text("\uE000").font(role_view)
             val subTitleComponent = Component.text(gPlayer.role.role_view).font(role_view)
             val combinedTitle = Title.title(mainTitleComponent, subTitleComponent, times)
@@ -195,11 +214,13 @@ object JinroGameManager {
             gameListener = null
         }
 
-        // ─── 💡 ゲーム終了（リセット）時に資源用リスナーを確実に解除 ───
         resourceListener?.let { listener ->
             HandlerList.unregisterAll(listener)
             resourceListener = null
         }
+
+        // ─── 💡 ゲーム終了時に「Jinroeast_」が含まれるチームをすべて削除 ───
+        JinroTeamManager.removeAllJinroTeams()
 
         ShopManager.clearActiveShops()
         JinroTimeManager.stopTimer()
@@ -210,4 +231,11 @@ object JinroGameManager {
             player.sendMessage(component)
         }
     }
+
+    // 🌐 ==================== 💡 外部用連携・要件メソッド ==================== 🌐
+
+    /**
+     * プレイヤーをゲームの進行途中で観戦に移行させるためのメソッド
+     * (要件: プレイヤーを観戦にいれる / activeSpectatorsの同期)
+     */
 }

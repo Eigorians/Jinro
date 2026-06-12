@@ -1,11 +1,14 @@
 package com.eastcompany.eastsub.jinro.manager
 
 import com.eastcompany.eastsub.jinro.Jinro
+import com.eastcompany.eastsub.jinro.config.SaibanConfig
 import com.eastcompany.eastsub.jinro.game.GameEndChecker
 import com.eastcompany.eastsub.jinro.game.JinroPhase
 import com.eastcompany.eastsub.jinro.game.Role
+import com.eastcompany.eastsub.jinro.item.shop.list.BreadOneItem
 import com.eastcompany.eastsub.jinro.manager.JinroMatchManager.nonParticipants
 import net.kyori.adventure.key.Key
+import net.kyori.adventure.sound.Sound
 import net.kyori.adventure.text.Component
 import net.kyori.adventure.title.Title
 import org.bukkit.Bukkit
@@ -22,35 +25,30 @@ object JinroTimeManager {
 
     private var timeLeft: Int = 0
     private var maxTimeOfPhase: Int = 0
-
     private var timerTask: BukkitTask? = null
     private var bossBar: BossBar? = null
 
     private val endChecker = GameEndChecker(JinroGameManager)
-
     private val announceFont = Key.key("minecraft:announce")
 
-    private const val TIME_DAY = 6000L       // 昼 (朝)
-    private const val TIME_COURT = 6000L     // 裁判 (真昼)
-    private const val TIME_NIGHT = 18000L    // 夜 (日没直後)
+    private const val TIME_DAY = 6000L
+    private const val TIME_COURT = 6000L
+    private const val TIME_EXECUTION = 6000L
+    private const val TIME_NIGHT = 18000L
 
-    /**
-     * タイマーのスタート
-     */
     fun startTimer() {
         stopTimer()
         val config = plugin.configManager.gameConfig
 
         JinroGameManager.currentPhase = JinroPhase.FIRST_DAY
         JinroGameManager.currentDayCount = 1
-
         timeLeft = config.firstDayTime
         maxTimeOfPhase = config.firstDayTime
 
         updateWorldTimeForPhase(JinroGameManager.currentPhase)
 
         bossBar = Bukkit.createBossBar("", BarColor.WHITE, BarStyle.SOLID)
-        Bukkit.getOnlinePlayers().forEach { bossBar?.addPlayer(it) }
+        JinroGameManager.gamePlayers.values.forEach { gplayer -> gplayer.player?.let { bossBar?.addPlayer(it) } }
         updateBossBarDisplay()
 
         timerTask = object : BukkitRunnable() {
@@ -60,11 +58,12 @@ object JinroTimeManager {
                     return
                 }
 
-                // ─── 💡 修正ポイント: 戻り値を受け取らず、ただチェックを走らせる ───
-                // 終了条件を満たしていた場合、この内部で自動的に endGame() と GameManager.reset() が実行されます。
-                endChecker.checkGameEnd()
+                if (JinroGameManager.isCheckingEnabled) {
+                    endChecker.checkGameEnd()
+                } else {
+                    JinroGameManager.isCheckingEnabled = true
+                }
 
-                // ゲームが終了（リセット）した場合は running フラグが false になるため、タイマーを即時停止して抜ける
                 if (!JinroGameManager.isGameRunning) {
                     stopTimer()
                     return
@@ -73,6 +72,17 @@ object JinroTimeManager {
                 if (timeLeft > 0) {
                     timeLeft--
                     updateBossBarDisplay()
+
+                    // ─── 💡 フェーズ毎の時間制限フック ───
+                    when (JinroGameManager.currentPhase) {
+                        // ❌ COURTフェーズ中の「timeLeft == 10」でのフックは、終了時集計にするため削除しました
+                        JinroPhase.EXECUTION -> {
+                            if (timeLeft == 5) {
+                                JinroCourtManager.executeTarget() // 10秒のちょうど真ん中(残り5秒)で処刑執行
+                            }
+                        }
+                        else -> {}
+                    }
                 } else {
                     proceedToNextPhase()
                 }
@@ -80,125 +90,154 @@ object JinroTimeManager {
         }.runTaskTimer(plugin, 0L, 20L)
     }
 
-    // 💡 削除: handleGameEnd(winners: List<Camp>)
-    // リザルト表示やメッセージ送信、reset()の処理はすべて JinroGameEndManager に集約されたため不要になりました。
-
-    /**
-     * ⚙️ 次のフェーズへ状態遷移させる
-     */
     private fun proceedToNextPhase() {
-        val config = plugin.configManager.gameConfig
+        // 次のフェーズに移る際、処刑固定タスクを確実に停止させる
+        JinroCourtManager.stopExecutionLockTask()
 
         when (JinroGameManager.currentPhase) {
-            JinroPhase.FIRST_DAY -> {
-                for((uuid, gamePlayer) in JinroGameManager.gamePlayers) {
-                    gamePlayer.player?.let { plugin.itemManager.resetAllCooldowns(it) }
-                }
-                JinroGameManager.currentPhase = JinroPhase.NIGHT
-                timeLeft = config.nightTime
-                maxTimeOfPhase = config.nightTime
-                JinroGameManager.respawnResource()
-            }
-
+            JinroPhase.FIRST_DAY -> prepareNightPhase()
             JinroPhase.NIGHT -> {
-                val isSAIBANAvailable = JinroGameManager.gamePlayers.values.any {
-                    it.isAlive && (it.role == Role.SAIBAN || it.isSaiban)
-                }
-
-                if (isSAIBANAvailable) {
-                    JinroGameManager.currentPhase = JinroPhase.COURT
-                    timeLeft = 60
-                    maxTimeOfPhase = 60
-                    val titleComponent = Component.text("\uE000").font(announceFont)
-                    val title = Title.title(titleComponent, Component.empty())
-                    val soundKey = Key.key("minecraft:start_trial")
-
-                    val start_trial = net.kyori.adventure.sound.Sound.sound(
-                        soundKey,
-                        net.kyori.adventure.sound.Sound.Source.MASTER,
-                        1.0f,
-                        1.0f
-                    )
-
-                    for ((uuid, gamePlayer) in JinroGameManager.gamePlayers) {
-                        if (nonParticipants.contains(uuid)) continue
-                        Bukkit.getPlayer(uuid)?.showTitle(title)
-                        Bukkit.getPlayer(uuid)?.playSound(start_trial)
-                    }
+                if (isSaibanAvailable()) {
+                    prepareCourtPhase()
                 } else {
-                    JinroGameManager.currentDayCount++
-                    JinroGameManager.currentPhase = JinroPhase.DAY
-                    timeLeft = config.dayTime
-                    maxTimeOfPhase = config.dayTime
+                    prepareDayPhase(fromCourt = false)
                 }
-                JinroGameManager.respawnResource()
             }
-
             JinroPhase.COURT -> {
-                JinroGameManager.currentDayCount++
-                JinroGameManager.currentPhase = JinroPhase.DAY
-                timeLeft = config.dayTime
-                maxTimeOfPhase = config.dayTime
-            }
+                JinroCourtManager.checkMajorityAndGlow()
 
-            JinroPhase.DAY -> {
-                for((uuid, gamePlayer) in JinroGameManager.gamePlayers) {
-                    gamePlayer.player?.let { plugin.itemManager.resetAllCooldowns(it) }
+                if (JinroCourtManager.executionTarget != null) {
+                    prepareExecutionPhase()
+                } else {
+                    prepareDayPhase(fromCourt = true)
                 }
-                JinroGameManager.currentPhase = JinroPhase.NIGHT
-                timeLeft = config.nightTime
-                maxTimeOfPhase = config.nightTime
-                JinroGameManager.respawnResource()
             }
+            JinroPhase.EXECUTION -> prepareDayPhase(fromCourt = true)
+            JinroPhase.DAY -> prepareNightPhase()
         }
 
         updateWorldTimeForPhase(JinroGameManager.currentPhase)
-
         bossBar?.color = JinroGameManager.currentPhase.barColor
         updateBossBarDisplay()
     }
 
-    /**
-     * 🗺️ 指定されたフェーズに応じてワールド時間を変更する
-     */
-    private fun updateWorldTimeForPhase(phase: JinroPhase) {
-        val world = getGameWorld() ?: return
+    private fun prepareNightPhase() {
+        val config = plugin.configManager.gameConfig
 
-        if (world.getGameRuleValue(GameRules.ADVANCE_TIME) == true) {
-            world.setGameRule(GameRules.ADVANCE_TIME, false)
+        JinroGameManager.gamePlayers.values.forEach { gp ->
+            gp.player?.let { plugin.itemManager.nextday(gp) }
         }
 
-        when (phase) {
-            JinroPhase.FIRST_DAY -> world.time = TIME_DAY
-            JinroPhase.DAY       -> world.time = TIME_DAY
-            JinroPhase.COURT     -> world.time = TIME_COURT
-            JinroPhase.NIGHT     -> world.time = TIME_NIGHT
+        if (JinroGameManager.currentPhase == JinroPhase.FIRST_DAY) {
+            JinroGameManager.gamePlayers.values.forEach { gp ->
+                if (nonParticipants.contains(gp.uuid)) return@forEach
+                if (gp.isAlive) {
+                    plugin.itemManager.resetAllCooldownsImmediately(gp.uuid, true)
+                }
+            }
+        }
+
+        JinroGameManager.currentPhase = JinroPhase.NIGHT
+        timeLeft = config.nightTime
+        maxTimeOfPhase = config.nightTime
+        JinroGameManager.respawnResource()
+    }
+
+    private fun prepareDayPhase(fromCourt: Boolean = false) {
+        val config = plugin.configManager.gameConfig
+
+        JinroGameManager.currentDayCount++
+        JinroGameManager.currentPhase = JinroPhase.DAY
+        timeLeft = config.dayTime
+        maxTimeOfPhase = config.dayTime
+
+        giveBreadToSurvivors()
+
+        // 💡 修正: COURTまたはEXECUTIONから来た場合、元の位置へ戻すテレポートを行う
+        if (fromCourt) {
+            JinroTeleportManager.teleportPlayersToGamePositions()
+        }
+
+        JinroGameManager.respawnResource()
+    }
+
+    private fun prepareCourtPhase() {
+        val config = plugin.configManager.gameConfig
+
+        JinroCourtManager.setupCourt()
+
+        JinroGameManager.currentPhase = JinroPhase.COURT
+        val saibanDuration = (Role.SAIBAN.config as SaibanConfig).durationSeconds
+        timeLeft = saibanDuration
+        maxTimeOfPhase = saibanDuration
+
+        val title = Title.title(Component.text("\uE000").font(announceFont), Component.empty())
+        val sound = Sound.sound(Key.key("minecraft:start_trial"), Sound.Source.MASTER, 1.0f, 1.0f)
+
+        JinroGameManager.gamePlayers.forEach { (uuid, gp) ->
+            if (nonParticipants.contains(uuid)) return@forEach
+            val player = gp.player ?: return@forEach
+
+            player.showTitle(title)
+            player.playSound(sound)
+
+            if (gp.isAlive) {
+                config.mapData[config.selectedMap]?.court?.let { player.teleport(it) }
+            }
         }
     }
 
     /**
-     * 🗺️ 設定されたマップデータから対象のワールドのインスタンスを取得する
+     * 💡 新設: 処刑フェーズ（10秒固定）の準備
      */
+    private fun prepareExecutionPhase() {
+        JinroGameManager.currentPhase = JinroPhase.EXECUTION
+        timeLeft = 10
+        maxTimeOfPhase = 10
+
+        JinroCourtManager.startExecutionLockTask()
+    }
+
+    private fun giveBreadToSurvivors() {
+        val isPanyaAlive = JinroGameManager.gamePlayers.values.any { it.role == Role.PANYA && it.isAlive }
+        if (!isPanyaAlive) return
+
+        JinroGameManager.gamePlayers.values.forEach { gp ->
+            if (nonParticipants.contains(gp.uuid)) return@forEach
+            if (gp.isAlive) {
+                gp.player?.inventory?.addItem(BreadOneItem.create())
+            }
+        }
+    }
+
+    private fun isSaibanAvailable(): Boolean {
+        return JinroGameManager.gamePlayers.values.any { it.isAlive && (it.role == Role.SAIBAN || it.isSaiban) }
+    }
+
+    private fun updateWorldTimeForPhase(phase: JinroPhase) {
+        val world = getGameWorld() ?: return
+        if (world.getGameRuleValue(GameRules.ADVANCE_TIME) == true) {
+            world.setGameRule(GameRules.ADVANCE_TIME, false)
+        }
+        world.time = when (phase) {
+            JinroPhase.FIRST_DAY, JinroPhase.DAY -> TIME_DAY
+            JinroPhase.COURT -> TIME_COURT
+            JinroPhase.EXECUTION -> TIME_EXECUTION
+            JinroPhase.NIGHT -> TIME_NIGHT
+        }
+    }
+
     private fun getGameWorld(): World? {
         val config = plugin.configManager.gameConfig
         val mapData = config.mapData[config.selectedMap] ?: return null
-
-        mapData.lobby?.world?.let { return it }
-        mapData.spawns.firstOrNull()?.world?.let { return it }
-
-        return null
+        return mapData.lobby?.world ?: mapData.spawns.firstOrNull()?.world
     }
 
     private fun updateBossBarDisplay() {
         val bar = bossBar ?: return
-
-        val phaseText = if (JinroGameManager.currentPhase == JinroPhase.FIRST_DAY || JinroGameManager.currentPhase == JinroPhase.DAY) "昼" else JinroGameManager.currentPhase.phaseName
-        bar.setTitle("§f§l${JinroGameManager.currentDayCount}日目 ${phaseText}")
-
-        if (maxTimeOfPhase > 0) {
-            val progress = timeLeft.toDouble() / maxTimeOfPhase.toDouble()
-            bar.progress = progress.coerceIn(0.0, 1.0)
-        }
+        val phaseName = if (JinroGameManager.currentPhase == JinroPhase.FIRST_DAY) "昼" else JinroGameManager.currentPhase.phaseName
+        bar.setTitle("§f§l${JinroGameManager.currentDayCount}日目 $phaseName")
+        bar.progress = if (maxTimeOfPhase > 0) (timeLeft.toDouble() / maxTimeOfPhase.toDouble()).coerceIn(0.0, 1.0) else 0.0
     }
 
     fun stopTimer() {
@@ -206,6 +245,8 @@ object JinroTimeManager {
         timerTask = null
         bossBar?.removeAll()
         bossBar = null
+
+        JinroCourtManager.stopExecutionLockTask()
     }
 
     fun getBossBar(): BossBar? {

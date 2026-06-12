@@ -15,7 +15,8 @@ object JinroCommand {
         StopCommand(),
         settingCommand,
         MapCommand(),
-        SpawnGraveCommand()
+        SpawnGraveCommand(),
+        ResourcePackCommand()
     )
 
     fun create(): LiteralArgumentBuilder<CommandSourceStack> {

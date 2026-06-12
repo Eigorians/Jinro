@@ -33,11 +33,6 @@ class StartCommand : SubCommand {
 
                 // 💡 2. 既に募集中なら、15秒カウントダウンシーケンス（MatchManager側）へ移行
                 if (JinroMatchManager.isRecruiting) {
-                    if (JinroMatchManager.hostUniqueId != sender.uniqueId) {
-                        sender.sendMessage(Component.text("募集を開始したホストのみがゲームをスタートできます。", NamedTextColor.RED))
-                        return@executes 1
-                    }
-
                     // MatchManagerのカウントダウンを起動！（0秒になると自動でGameManagerへバトンタッチします）
                     JinroMatchManager.startCountdown()
                     return@executes 1
@@ -51,8 +46,13 @@ class StartCommand : SubCommand {
                 // サイドバーに設定されている役職と人数を一括表示
                 JinroScoreboardManager.displayRecruitBoard()
 
-                // 全員へ送る募集チャットUIの作成
-                val buttons = Component.text("  あなたの状態を選択してください:\n\n    ")
+                // ★ 全員へ送る募集チャットUI（リソースパックボタン付き）の作成
+                val announcements = Component.text("  ゲームの準備をして参加してください:\n\n    ")
+                    // 1行目にリソースパック適用ボタンを追加
+                    .append(Component.text("[ 📦 リソースパックを適用 ]", NamedTextColor.LIGHT_PURPLE).decoration(TextDecoration.BOLD, true)
+                        .clickEvent(ClickEvent.runCommand("/jinro resourcepack")))
+                    .append(Component.text("\n\n    あなたの状態を選択してください:\n\n    "))
+                    // 2行目以降に従来の参加・観戦アンケート
                     .append(Component.text("[ 🟢 参加 ]", NamedTextColor.GREEN).decoration(TextDecoration.BOLD, true)
                         .clickEvent(ClickEvent.runCommand("/jinroclick select participant")))
                     .append(Component.text("    "))
@@ -62,9 +62,12 @@ class StartCommand : SubCommand {
                     .append(Component.text("[ ❌ 不参加 ]", NamedTextColor.GRAY).decoration(TextDecoration.BOLD, true)
                         .clickEvent(ClickEvent.runCommand("/jinroclick select none")))
 
-                // 全プレイヤーにアンケートを配信
+                // 全プレイヤーに配信
                 for (onlinePlayer in Bukkit.getOnlinePlayers()) {
-                    onlinePlayer.sendMessage(buttons)
+                    onlinePlayer.sendMessage(announcements)
+
+                    //デバッグ
+                    JinroMatchManager.participants.add(onlinePlayer.uniqueId)
                 }
 
                 1
