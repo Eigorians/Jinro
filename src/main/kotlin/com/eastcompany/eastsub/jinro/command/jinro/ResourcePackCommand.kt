@@ -1,11 +1,13 @@
 package com.eastcompany.eastsub.jinro.command.jinro
 
 import com.eastcompany.eastsub.jinro.Jinro
+import com.eastcompany.eastsub.jinro.listener.ResourcePackTracker
 import com.mojang.brigadier.arguments.StringArgumentType
 import com.mojang.brigadier.builder.LiteralArgumentBuilder
 import io.papermc.paper.command.brigadier.CommandSourceStack
 import io.papermc.paper.command.brigadier.Commands
 import io.papermc.paper.command.brigadier.argument.ArgumentTypes
+import net.kyori.adventure.resource.ResourcePackRequest
 import net.kyori.adventure.text.Component
 import net.kyori.adventure.text.format.NamedTextColor
 import org.bukkit.Bukkit
@@ -19,13 +21,36 @@ class ResourcePackCommand : SubCommand {
     override val name: String = "resourcepack"
     private val plugin: Jinro get() = Jinro.instance
 
+    companion object {
+        /**
+         * 外部から呼び出せる静的なメソッド
+         */
+        /** まだセットされていなければ送信する（固定 UUID で送信・適用済みならスキップ） */
+        fun sendPackToPlayer(player: Player, force: Boolean = false): Boolean =
+            ResourcePackTracker.sendIfNeeded(player, force)
+
+        /**
+         * 設定されている URL のパックをダウンロードし直して、ハッシュを取り直す（プラグインの読み込み時に呼ぶ）。
+         * GitHub のパックを更新しても、再起動するだけで新しいハッシュになり、全員に配り直される。
+         */
+        fun refreshHash() {
+            val url = Jinro.instance.config.getString("resource-pack.url")
+            if (url.isNullOrBlank()) return
+            ResourcePackCommand().calculateAndSaveHash(url)
+        }
+    }
+
     override fun register(): LiteralArgumentBuilder<CommandSourceStack> {
         return Commands.literal(name)
             // 1. 引数なし: 自分自身にリソースパックを送信
             .executes { context ->
                 val sender = context.source.sender
                 if (sender is Player) {
-                    sendPackToPlayer(sender)
+                    if (ResourcePackTracker.isApplied(sender)) {
+                        sender.sendMessage(Component.text("リソースパックはすでに適用済みです。", NamedTextColor.GRAY))
+                    } else {
+                        sendPackToPlayer(sender)
+                    }
                 } else {
                     sender.sendMessage(Component.text("このコマンドはプレイヤーのみ実行できます。", NamedTextColor.RED))
                 }
@@ -82,32 +107,14 @@ class ResourcePackCommand : SubCommand {
                                     return@executes 0
                                 }
 
-                                val hashBytes = HexFormat.of().parseHex(hashStr)
-                                for (targetPlayer in targets) {
-                                    targetPlayer.setResourcePack(url, hashBytes)
-                                }
+                                // 管理者による明示的な送信なので、適用済みでも送り直す
+                                val sent = targets.count { sendPackToPlayer(it, force = true) }
 
-                                sender.sendMessage(Component.text("${targets.size}人のプレイヤーにリソースパックを送信しました。", NamedTextColor.GREEN))
+                                sender.sendMessage(Component.text("${sent}人のプレイヤーにリソースパックを送信しました。", NamedTextColor.GREEN))
                                 1
                             }
                     )
             )
-    }
-
-    /**
-     * 指定したプレイヤーに現在Configに保存されているリソースパックを送信する
-     */
-    private fun sendPackToPlayer(player: Player) {
-        val url = plugin.config.getString("resource-pack.url")
-        val hashStr = plugin.config.getString("resource-pack.hash")
-
-        if (url == null || hashStr == null) {
-            player.sendMessage(Component.text("リソースパック情報、またはハッシュが未生成です。/jinro resourcepack set で登録してください。", NamedTextColor.RED))
-            return
-        }
-
-        val hashBytes = HexFormat.of().parseHex(hashStr)
-        player.setResourcePack(url, hashBytes)
     }
 
     /**
@@ -159,7 +166,7 @@ class ResourcePackCommand : SubCommand {
     /**
      * URLからファイルをダウンロードし、非同期でSHA-1ハッシュを計算・Configへ保存する
      */
-    private fun calculateAndSaveHash(urlStr: String) {
+    fun calculateAndSaveHash(urlStr: String) {
         if (urlStr.isEmpty()) return
 
         // BukkitのSchedulerを使用して非同期処理を実行
@@ -181,9 +188,10 @@ class ResourcePackCommand : SubCommand {
 
                 // メインスレッドでConfigへ保存
                 Bukkit.getScheduler().runTask(plugin, Runnable {
+                    val old = plugin.config.getString("resource-pack.hash")
                     plugin.config.set("resource-pack.hash", hexHashStr)
                     plugin.saveConfig()
-                    plugin.logger.info("ResourcePack Hash calculated: $hexHashStr")
+                    plugin.logger.info("ResourcePack Hash calculated: $hexHashStr" + if (old != null && old != hexHashStr) "（前回 $old から更新）" else "")
                 })
 
             } catch (e: Exception) {

@@ -14,6 +14,7 @@
     import org.bukkit.event.EventHandler
     import org.bukkit.event.Listener
     import org.bukkit.event.block.Action
+    import org.bukkit.event.player.PlayerInteractEntityEvent
     import org.bukkit.event.player.PlayerInteractEvent
     import org.bukkit.inventory.EquipmentSlot
     import org.bukkit.inventory.ItemStack
@@ -37,6 +38,73 @@
             register(RoarItem())
             register(ShuffflerAvilityItem())
             register(MahouShoujoItem())
+
+            // 試合中、スキルアイテムを手に持っている間はアクションバーに説明を出し続ける
+            Bukkit.getScheduler().runTaskTimer(plugin, Runnable {
+                if (!JinroGameManager.isGameRunning) return@Runnable
+                for (gamePlayer in JinroGameManager.gamePlayers.values) {
+                    val player = gamePlayer.player ?: continue
+                    refreshUsesLabels(player)
+                    showActionBar(player, player.inventory.itemInMainHand)
+                }
+            }, 20L, 20L)
+        }
+
+        /** 残り使用回数（回数制限がないスキルは null） */
+        private fun remainingUses(uuid: UUID, skill: SpecialItem): Int? {
+            val values = skill.getAbilityValues()
+            if (values.denymaxUsess || values.maxUses <= 0) return null
+            val used = playerAbilityStatuses[uuid]?.get(skill.tag)?.useCount ?: 0
+            return (values.maxUses - used).coerceAtLeast(0)
+        }
+
+        /**
+         * 回数制限のあるスキルアイテムの名前の後ろに「[残りN回]」を付ける（変わったときだけ書き換える）。
+         * アイテムはスキルごとにあちこちで作り直されるので、ここでまとめて付け直す
+         */
+        fun refreshUsesLabels(player: org.bukkit.entity.Player) {
+            val inventory = player.inventory
+            for (slot in 0 until inventory.size) {
+                val item = inventory.getItem(slot) ?: continue
+                val skill = getCustomItem(item) ?: continue
+                val left = remainingUses(player.uniqueId, skill) ?: continue
+                val cooldown = skill.isCooldownItem(item)
+                val name = (if (cooldown) {
+                    Component.text(skill.displayName, NamedTextColor.GRAY)
+                        .append(Component.text(" (使用不能)", NamedTextColor.DARK_GRAY))
+                } else {
+                    Component.text(skill.displayName, com.eastcompany.eastsub.jinro.constant.JinroColors.SKILL)
+                }).append(Component.text(" [残り${left}回]", if (cooldown || left == 0) NamedTextColor.DARK_GRAY else NamedTextColor.WHITE))
+                    .decoration(net.kyori.adventure.text.format.TextDecoration.ITALIC, false)
+                val meta = item.itemMeta ?: continue
+                // 保存し直すと書式の持ち方が変わることがあるので、文字だけで比べる
+                val plain = net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer.plainText()
+                if (meta.displayName()?.let { plain.serialize(it) } == plain.serialize(name)) continue
+                meta.displayName(name)
+                item.itemMeta = meta
+                inventory.setItem(slot, item)
+            }
+        }
+
+        private fun showActionBar(player: org.bukkit.entity.Player, item: ItemStack?) {
+            val skill = getCustomItem(item) ?: return
+            player.sendActionBar(skill.actionBar(item))
+        }
+
+        /** 持ち替えた瞬間にも説明を出す */
+        @EventHandler
+        fun onItemHeld(event: org.bukkit.event.player.PlayerItemHeldEvent) {
+            if (!JinroGameManager.isGameRunning) return
+            val player = event.player
+            val newItem = player.inventory.getItem(event.newSlot)
+            if (getCustomItem(newItem) != null) {
+                showActionBar(player, newItem)
+            } else if (getCustomItem(player.inventory.getItem(event.previousSlot)) != null &&
+                newItem?.itemMeta?.persistentDataContainer?.has(com.eastcompany.eastsub.jinro.constant.JinroKeys.ITEM_TAG, PersistentDataType.STRING) != true) {
+                // スキルアイテムから別のものに持ち替えたら、説明を消す
+                // （役職本など、自分のアクションバーを出すアイテムに持ち替えたときは消さない。消すと役職本の表示を上書きしてしまう）
+                player.sendActionBar(Component.empty())
+            }
         }
 
         private fun register(item: SpecialItem) {
@@ -59,6 +127,57 @@
         }
 
         @EventHandler
+        fun onPlayerInteractEntity(event: PlayerInteractEntityEvent) {
+            if (!JinroGameManager.isGameRunning) return
+            if (event.hand != EquipmentSlot.HAND) return
+
+            val player = event.player
+            val item = player.inventory.itemInMainHand
+            val customItem = getCustomItem(item) ?: return
+
+            if (JinroGameManager.currentPhase == JinroPhase.COURT || JinroGameManager.currentPhase == JinroPhase.EXECUTION) {
+                player.sendMessage(Component.text("裁判中には使用できません", NamedTextColor.RED))
+                return
+            }
+
+            val gamePlayer = JinroGameManager.gamePlayers[player.uniqueId] ?: return
+            val currentEvent = event
+
+            // 「-使用不能-」版のアイテムでは発動させない
+            if (customItem.isCooldownItem(item)) return
+
+            // 期限切れのスキル（怪盗の2日目以降など）は使えない
+            if (customItem.isExpired()) {
+                player.sendMessage(Component.text(customItem.expiredMessage, NamedTextColor.RED))
+                player.inventory.setItemInMainHand(customItem.createCooldownItem())
+                return
+            }
+
+            // 💡 ステータスチェック
+            val status = getOrCreateStatus(player.uniqueId, customItem.tag, customItem.getAbilityValues().cooldownDays)
+            if (!customItem.canUse(status)) {
+                return
+            }
+
+            Bukkit.getScheduler().runTask(plugin, Runnable {
+                if (!player.isOnline) return@Runnable
+
+                // 新しく追加する onRightClickEntity を呼び出す
+                val isSuccess = customItem.onRightClickEntity(player, gamePlayer, currentEvent)
+
+                if (isSuccess) {
+                    updatePlayerStatus(player.uniqueId, customItem.tag, customItem, true)
+
+                    for (syncedTag in customItem.syncedCooldownTags) {
+                        val syncedItem = getSpecialItemByTag(syncedTag) ?: continue
+                        updatePlayerStatus(player.uniqueId, syncedTag, syncedItem, false)
+                    }
+                }
+                refreshUsesLabels(player)
+            })
+        }
+
+        @EventHandler
         fun onPlayerInteract(event: PlayerInteractEvent) {
             if (!JinroGameManager.isGameRunning) return
             if (event.action != Action.RIGHT_CLICK_AIR && event.action != Action.RIGHT_CLICK_BLOCK) return
@@ -78,7 +197,20 @@
             if((customItem is ShuffflerItem || customItem is ShuffflerAvilityItem || customItem is Jinro_Item || customItem is RoarItem) && player.isSneaking){
                 Bukkit.getScheduler().runTask(plugin, Runnable {
                     customItem.onRightClick(player, gamePlayer, currentEvent)
+                    // 切り替えた先のスキルの説明を、すぐアクションバーに出す
+                    refreshUsesLabels(player)
+                    showActionBar(player, player.inventory.itemInMainHand)
                 })
+                return
+            }
+
+            // 「-使用不能-」版のアイテムでは発動させない（日をまたいで通常版に戻るまで待つ）
+            if (customItem.isCooldownItem(item)) return
+
+            // 期限切れのスキル（怪盗の2日目以降など）は使えない
+            if (customItem.isExpired()) {
+                player.sendMessage(Component.text(customItem.expiredMessage, NamedTextColor.RED))
+                player.inventory.setItemInMainHand(customItem.createCooldownItem())
                 return
             }
 
@@ -101,6 +233,7 @@
                         updatePlayerStatus(player.uniqueId, syncedTag, syncedItem, false) // 連動先は useCount を増やさない
                     }
                 }
+                refreshUsesLabels(player)
             })
         }
 
@@ -110,12 +243,22 @@
 
         fun setupAbility(gamePlayer: GamePlayer) {
             val player = gamePlayer.player ?: return
-            player.inventory.setItem(8, gamePlayer.role.specialItem.createCooldownItem())
+            val skill = gamePlayer.jinin.specialItem
 
             for(key: String in registry.keys) {
                 val currentStatus = AbilityStatus(0,0)
                 playerAbilityStatuses.getOrPut(player.uniqueId) { HashMap() }[key] = currentStatus
             }
+
+            // 初日から使えるスキル（怪盗など）は、使える状態で渡す
+            if (skill.usableFromStart && !skill.isExpired()) {
+                playerAbilityStatuses.getOrPut(player.uniqueId) { HashMap() }[skill.tag] =
+                    AbilityStatus(daysSinceLastUse = skill.getAbilityValues().cooldownDays, useCount = 0)
+                player.inventory.setItem(8, skill.create())
+            } else {
+                player.inventory.setItem(8, skill.createCooldownItem())
+            }
+            refreshUsesLabels(player)
         }
 
         /**
@@ -139,12 +282,19 @@
 
                 val status = playerMap[specialItem.tag] ?: continue
 
+                // 期限切れのスキルは戻さない
+                if (specialItem.isExpired()) {
+                    inventory.setItem(slot, specialItem.createCooldownItem())
+                    continue
+                }
+
                 if (status.daysSinceLastUse >= specialItem.getAbilityValues().cooldownDays) {
                     if (specialItem.getAbilityValues().denymaxUsess || status.useCount < specialItem.getAbilityValues().maxUses) {
                         inventory.setItem(slot, specialItem.create())
                     }
                 }
             }
+            refreshUsesLabels(player)
         }
 
         private fun updatePlayerStatus(uuid: UUID, tag: String, item: SpecialItem, isPrimaryUsage: Boolean) {
@@ -170,7 +320,21 @@
             // ConcurrentModificationExceptionを避けるため、タグのリストをコピーしてループ
             val tags = playerMap.keys.toList()
             for (tag in tags) {
+                // 初日から使えるスキルは、初日に使った分をリセットしない（怪盗が2回使えないように）
+                if (getSpecialItemByTag(tag)?.usableFromStart == true) continue
                 resetCooldownImmediately(uuid, tag, resetUseCount)
+            }
+        }
+
+        /** 期限切れになったスキル（怪盗の2日目以降など）を「-使用不能-」版に差し替える */
+        fun expireItems(gamePlayer: GamePlayer) {
+            val inventory = gamePlayer.player?.inventory ?: return
+            for (slot in 0 until inventory.size) {
+                val item = inventory.getItem(slot) ?: continue
+                val specialItem = getCustomItem(item) ?: continue
+                if (specialItem.isExpired() && !specialItem.isCooldownItem(item)) {
+                    inventory.setItem(slot, specialItem.createCooldownItem())
+                }
             }
         }
         fun resetCooldownImmediately(uuid: UUID, tag: String, resetUseCount: Boolean = false) {
@@ -182,7 +346,7 @@
             val newUseCount = if (resetUseCount) 0 else currentStatus.useCount
             val updatedStatus = currentStatus.copy(
                 daysSinceLastUse = specialItem.getAbilityValues().cooldownDays,
-                useCount = 0
+                useCount = newUseCount
             )
             playerMap[tag] = updatedStatus
 
@@ -199,5 +363,6 @@
                     }
                 }
             }
+            refreshUsesLabels(player)
         }
     }

@@ -1,5 +1,6 @@
 package com.eastcompany.eastsub.jinro.item.job.list
 
+import com.eastcompany.eastsub.jinro.Jinro
 import com.eastcompany.eastsub.jinro.game.GamePlayer
 import com.eastcompany.eastsub.jinro.game.Role
 import com.eastcompany.eastsub.jinro.item.job.SpecialItem
@@ -10,34 +11,32 @@ import org.bukkit.Material
 import org.bukkit.NamespacedKey
 import org.bukkit.entity.Interaction
 import org.bukkit.entity.Player
+import org.bukkit.event.player.PlayerInteractEntityEvent
 import org.bukkit.event.player.PlayerInteractEvent
 import org.bukkit.persistence.PersistentDataType
 import java.util.*
 
 class ShamanItem : SpecialItem() {
     override val tag = "shaman_0"
-    override val lore = listOf("お墓を\uE501で霊能し、役職を導き出す")
+    override val usage = "お墓に\uE501 その人の役職を調べる"
     override val material = Material.STICK
 
     override val role = Role.SHAMAN
-    override val displayName = role.roleName + "スキル 霊能する 墓を\uE501"
+    override val displayName = "霊視"
     override val model_key = tag
     override val cooldown_model_key = model_key + "_cooltime"
+    override fun abilityValues() = ability(roleData.shaman.cooldownDays, roleData.shaman.maxUses)
 
-    override fun onRightClick(
+    override fun onRightClickEntity(
         player: Player,
         gamePlayer: GamePlayer,
-        event: PlayerInteractEvent
+        event: PlayerInteractEntityEvent
     ): Boolean {
         // 💡 冒頭の手動クールダウンチェック（PDC取得分岐）はManager側で判定されるため削除しました。
 
-        // 4マスい内のターゲットを検索
-        val targetFinder = TargetFinder(player, 4.0)
-        val target = targetFinder.findTarget()
+        val target = event.rightClicked
 
-        // ターゲットがプレイヤーではなく、エンティティ（お墓のInteraction）であることをチェック
-        if (target !is ClickTarget.EntityTarget) return false
-        val hitEntity = target.entity as? Interaction ?: return false
+        val hitEntity = target as? Interaction ?: return false
 
         // 永続化キーを定義してお墓のデータをロード
         val graveKey = NamespacedKey.fromString("werewolf:grave") ?: return false
@@ -57,6 +56,8 @@ class ShamanItem : SpecialItem() {
         val cooltimeItem = this.createCooldownItem()
         player.inventory.setItemInMainHand(cooltimeItem)
 
+
+        Jinro.instance.logManager.addSkillUsage(player.name , deadGamePlayer.name ,role, displayName)
         // ❌ 偽物対策: 使用者の役職が「シャーマン」ではない場合、でたらめな結果を表示して終了
         if (gamePlayer.role != this.role) {
             val randomRole = Role.entries.filter { it != this.role }.random()
@@ -66,6 +67,7 @@ class ShamanItem : SpecialItem() {
 
         // ⭕ 本物のシャーマンの場合: 実際の詳細な役職を表示
         player.sendMessage("§d[霊能結果] ${deadGamePlayer.name} は " + deadGamePlayer.role.roleName + " §dのようだ。")
+
         return true
     }
 }

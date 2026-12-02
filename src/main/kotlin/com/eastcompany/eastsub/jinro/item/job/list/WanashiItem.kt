@@ -16,13 +16,14 @@ import org.bukkit.persistence.PersistentDataType
 
 class WanashiItem : SpecialItem() {
     override val tag = "wanashi_2"
-    override val lore = listOf("罠を設置する")
+    override val usage = "地面に\uE501 罠を設置する"
     override val material = Material.BLAZE_ROD
 
     override val role = Role.TRAPPER
-    override val displayName = role.roleName + "スキル　地面を\uE501で罠設置"
+    override val displayName = "罠設置"
     override val model_key = tag
     override val cooldown_model_key = model_key + "_cooltime"
+    override fun abilityValues() = ability(0, roleData.trapper.pitfallMax) // 日数のクールダウンなし（秒数は pitfallSeconds）
     private val plugin = Jinro.instance
 
     override fun onRightClick(
@@ -61,6 +62,8 @@ class WanashiItem : SpecialItem() {
         // 引数を `blockAbove`（1つ上のブロック）にして渡す
         val success = manager.deployTrap(player, blockAbove, isDummyTrap)
         if (!success) return false
+
+        Jinro.instance.logManager.addSkillUsage(player.name , "罠設置" ,role, displayName)
 
         player.setCooldown(material, (role.config as TrapperConfig).pitfallSeconds * 20)
         return true

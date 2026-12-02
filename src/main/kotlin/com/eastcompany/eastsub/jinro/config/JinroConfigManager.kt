@@ -61,6 +61,9 @@ class JinroConfigManager(private val plugin: JavaPlugin) {
             // 複数座標（リスト）の読み込み
             val spawns = section?.getStringList("spawns")?.mapNotNull { parseLocation(it) } ?: emptyList()
             val shops = section?.getStringList("shops")?.mapNotNull { parseLocation(it) } ?: emptyList()
+            val categoryShops = com.eastcompany.eastsub.jinro.item.shop.ShopCategory.entries.associate { category ->
+                category.id to (section?.getStringList("shop-categories.${category.id}")?.mapNotNull { parseLocation(it) } ?: emptyList())
+            }
 
             // 各資源の読み込み
             val flowers = section?.getStringList("resources.flowers")?.mapNotNull { parseLocation(it) } ?: emptyList()
@@ -68,11 +71,15 @@ class JinroConfigManager(private val plugin: JavaPlugin) {
             val irons = section?.getStringList("resources.irons")?.mapNotNull { parseLocation(it) } ?: emptyList()
             val woods = section?.getStringList("resources.woods")?.mapNotNull { parseLocation(it) } ?: emptyList()
             val wheats = section?.getStringList("resources.wheats")?.mapNotNull { parseLocation(it) } ?: emptyList() // ✨ 追加
+            val mushrooms = section?.getStringList("resources.mushrooms")?.mapNotNull { parseLocation(it) } ?: emptyList()
+            val questPoints = com.eastcompany.eastsub.jinro.game.quest.QuestPoint.entries.associate { point ->
+                point.id to (section?.getStringList("quest-points.${point.id}")?.mapNotNull { parseLocation(it) } ?: emptyList())
+            }
 
             val data = MapData(
-                lobby = lobby,
                 spawns = spawns,
                 shops = shops,
+                categoryShops = categoryShops,
                 court = court,
                 undergroundY = if (section?.contains("underground-y") == true) section.getInt("underground-y") else null,
                 executionPlace = executionPlace, // ✨ 反映
@@ -80,10 +87,32 @@ class JinroConfigManager(private val plugin: JavaPlugin) {
                 resourceChests = chests,
                 resourceIrons = irons,
                 resourceWoods = woods,
-                resourceWheats = wheats // ✨ 反映
+                resourceWheats = wheats, // ✨ 反映
+                resourceMushrooms = mushrooms,
+                questPoints = questPoints,
+                disabledQuests = section?.getStringList("disabled-quests")?.toSet() ?: emptySet(),
+                areaCorner1 = section?.getString("area.corner1")?.let { parseLocation(it) },
+                areaCorner2 = section?.getString("area.corner2")?.let { parseLocation(it) },
+                // 基準点は複数。古い設定（area.seed の1つだけ）も読む
+                areaSeeds = (section?.getStringList("area.seeds")?.mapNotNull { parseLocation(it) }.orEmpty()
+                    + listOfNotNull(section?.getString("area.seed")?.let { parseLocation(it) })).distinctBy { Triple(it.blockX, it.blockY, it.blockZ) },
+                tablets = section?.getStringList("gimmicks.tablets")?.mapNotNull { parseLocation(it) } ?: emptyList(),
+                warpFlames = (1..com.eastcompany.eastsub.jinro.game.gimmick.WarpFlame.GROUPS).associateWith { n ->
+                    section?.getStringList("gimmicks.warp-flames.$n")?.mapNotNull { parseLocation(it) } ?: emptyList()
+                }.filterValues { it.isNotEmpty() },
+                windmills = section?.getStringList("gimmicks.windmills")?.mapNotNull { parseLocation(it) } ?: emptyList(),
+                crystals = section?.getStringList("gimmicks.crystal.cores")?.mapNotNull { parseLocation(it) } ?: emptyList(),
+                crystalPillars = section?.getStringList("gimmicks.crystal.pillars")?.mapNotNull { parseLocation(it) } ?: emptyList(),
+                crystalDebuffs = section?.getStringList("gimmicks.crystal.debuffs")?.mapNotNull { parseLocation(it) } ?: emptyList(),
+                trialButtons = section?.getStringList("gimmicks.trial-buttons")?.mapNotNull { parseLocation(it) } ?: emptyList()
             )
             loadedMapData[mapName] = data
         }
+
+        // ロビー（全マップ共通）。古い設定ならマップごとのロビー（選んでいるマップ → ほかのマップ）から引き継ぐ
+        val globalLobby = config.getString("settings.lobby")?.let { parseLocation(it) }
+            ?: mapsSection?.getConfigurationSection(loadedSelectedMap)?.getString("lobby")?.let { parseLocation(it) }
+            ?: loadedMapList.firstNotNullOfOrNull { mapsSection?.getConfigurationSection(it)?.getString("lobby")?.let { s -> parseLocation(s) } }
 
         gameConfig = JinroGameConfig(
             firstDayTime = config.getInt("settings.first-day-time", 60),
@@ -91,10 +120,16 @@ class JinroConfigManager(private val plugin: JavaPlugin) {
             nightTime = config.getInt("settings.night-time", 60),
             selectedMap = loadedSelectedMap,
             mapList = loadedMapList,
-            fixedWerewolfCount = config.getInt("settings.fixed-werewolf-count", 1),
+            // 人狼の人数固定は「1/3（-1）」か「なし（0）」の2択。それ以外の値は「なし」扱い
+            fixedWerewolfCount = if (config.getInt("settings.fixed-werewolf-count", 0) == -1) -1 else 0,
             registeredRoles = rolesMap,
+            emeraldCount = config.getInt("settings.emerald-count", 3), // ✨ エメラルド個数の読み込みを追加（デフォルト3）
+            // 起きやすさ。古い設定（quest-enabled: false）なら「なし」にする
+            questFrequency = com.eastcompany.eastsub.jinro.game.quest.QuestFrequency.byName(config.getString("settings.quest-frequency"))
+                ?: if (config.getBoolean("settings.quest-enabled", true)) com.eastcompany.eastsub.jinro.game.quest.QuestFrequency.DEFAULT else com.eastcompany.eastsub.jinro.game.quest.QuestFrequency.NONE,
             shopPrices = pricesMap,
-            mapData = loadedMapData
+            mapData = loadedMapData,
+            lobby = globalLobby
         )
     }
 
@@ -122,7 +157,11 @@ class JinroConfigManager(private val plugin: JavaPlugin) {
         config.set("settings.night-time", gameConfig.nightTime)
         config.set("settings.fixed-werewolf-count", gameConfig.fixedWerewolfCount)
         config.set("settings.selected-map", gameConfig.selectedMap)
+        config.set("settings.lobby", serializeLocation(gameConfig.lobby))
         config.set("settings.map-list", gameConfig.mapList)
+        config.set("settings.emerald-count", gameConfig.emeraldCount) // ✨ エメラルド個数の保存を追加
+        config.set("settings.quest-enabled", null)
+        config.set("settings.quest-frequency", gameConfig.questFrequency.name)
 
         // --- 役職設定の保存 ---
         config.set("settings.registered-roles", null)
@@ -141,9 +180,11 @@ class JinroConfigManager(private val plugin: JavaPlugin) {
         gameConfig.mapData.forEach { (mapName, data) ->
             val path = "maps.$mapName"
 
-            config.set("$path.lobby", serializeLocation(data.lobby))
             config.set("$path.spawns", data.spawns.mapNotNull { serializeLocation(it) }.ifEmpty { null })
             config.set("$path.shops", data.shops.mapNotNull { serializeLocation(it) }.ifEmpty { null })
+            data.categoryShops.forEach { (categoryId, locations) ->
+                config.set("$path.shop-categories.$categoryId", locations.mapNotNull { serializeLocation(it) }.ifEmpty { null })
+            }
             config.set("$path.court", serializeLocation(data.court))
             config.set("$path.underground-y", data.undergroundY)
             config.set("$path.execution-place", serializeLocation(data.executionPlace)) // ✨ 追加
@@ -154,6 +195,24 @@ class JinroConfigManager(private val plugin: JavaPlugin) {
             config.set("$path.resources.irons", data.resourceIrons.mapNotNull { serializeLocation(it) }.ifEmpty { null })
             config.set("$path.resources.woods", data.resourceWoods.mapNotNull { serializeLocation(it) }.ifEmpty { null })
             config.set("$path.resources.wheats", data.resourceWheats.mapNotNull { serializeLocation(it) }.ifEmpty { null }) // ✨ 追加
+            config.set("$path.resources.mushrooms", data.resourceMushrooms.mapNotNull { serializeLocation(it) }.ifEmpty { null })
+            config.set("$path.disabled-quests", data.disabledQuests.toList().ifEmpty { null })
+            config.set("$path.area.corner1", serializeLocation(data.areaCorner1))
+            config.set("$path.area.corner2", serializeLocation(data.areaCorner2))
+            config.set("$path.area.seed", null)
+            config.set("$path.area.seeds", data.areaSeeds.mapNotNull { serializeLocation(it) }.ifEmpty { null })
+            config.set("$path.gimmicks.tablets", data.tablets.mapNotNull { serializeLocation(it) }.ifEmpty { null })
+            config.set("$path.gimmicks.windmills", data.windmills.mapNotNull { serializeLocation(it) }.ifEmpty { null })
+            config.set("$path.gimmicks.crystal.cores", data.crystals.mapNotNull { serializeLocation(it) }.ifEmpty { null })
+            config.set("$path.gimmicks.crystal.pillars", data.crystalPillars.mapNotNull { serializeLocation(it) }.ifEmpty { null })
+            config.set("$path.gimmicks.crystal.debuffs", data.crystalDebuffs.mapNotNull { serializeLocation(it) }.ifEmpty { null })
+            config.set("$path.gimmicks.trial-buttons", data.trialButtons.mapNotNull { serializeLocation(it) }.ifEmpty { null })
+            data.warpFlames.forEach { (n, locs) ->
+                config.set("$path.gimmicks.warp-flames.$n", locs.mapNotNull { serializeLocation(it) }.ifEmpty { null })
+            }
+            data.questPoints.forEach { (pointId, locations) ->
+                config.set("$path.quest-points.$pointId", locations.mapNotNull { serializeLocation(it) }.ifEmpty { null })
+            }
         }
 
         plugin.saveConfig()

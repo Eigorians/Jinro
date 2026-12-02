@@ -42,12 +42,26 @@ class ChangeSettingCommand : SubCommand {
                             if (action == "down" && config.nightTime > 10) config.nightTime -= 10
                         }
                         "werewolf" -> {
-                            if (action == "up") config.fixedWerewolfCount += 1
-                            if (action == "down" && config.fixedWerewolfCount > 0) config.fixedWerewolfCount -= 1
+                            // 「なし（0）」と「1/3（-1）」の2択を切り替える
+                            config.fixedWerewolfCount = if (config.fixedWerewolfCount == -1) 0 else -1
+                        }
+                        // ✨ 追加: 一人当たりのエメラルド個数の増減処理
+                        "emerald" -> {
+                            if (action == "up") config.emeraldCount += 1
+                            if (action == "down" && config.emeraldCount > 0) config.emeraldCount -= 1
                         }
                     }
 
                     manager.save()
+                    val label = when (key) {
+                        "firstdaytime" -> "初日の昼時間"
+                        "daytime" -> "昼時間"
+                        "nighttime" -> "夜時間"
+                        "werewolf" -> "人狼の人数固定"
+                        "emerald" -> "エメラルドの個数"
+                        else -> "設定"
+                    }
+                    com.eastcompany.eastsub.jinro.manager.SettingNotifier.notify(context.source.sender, label)
                     refreshUI(context.source)
                     1
                 }
@@ -61,12 +75,12 @@ class ChangeSettingCommand : SubCommand {
                 val maps = config.mapList
 
                 if (maps.isNotEmpty()) {
-                    // 現在のインデックスを取得して次のマップへシフト（見つからなければ最初へ）
                     val currentIndex = maps.indexOf(config.selectedMap)
                     val nextIndex = (currentIndex + 1) % maps.size
                     config.selectedMap = maps[nextIndex]
 
                     manager.save()
+                    com.eastcompany.eastsub.jinro.manager.SettingNotifier.notify(context.source.sender, "マップ")
                 }
                 refreshUI(context.source)
                 1
@@ -88,9 +102,10 @@ class ChangeSettingCommand : SubCommand {
 
                     currentList.add(mapName)
                     config.mapList = currentList
-                    config.selectedMap = mapName // 追加したマップを自動選択状態にする
+                    config.selectedMap = mapName
 
                     manager.save()
+                    com.eastcompany.eastsub.jinro.manager.SettingNotifier.notify(context.source.sender, "マップ一覧")
                     refreshUI(context.source)
                     context.source.sender.sendMessage(Component.text("マップ「${mapName}」を作成しました。", NamedTextColor.GREEN))
                     1
@@ -111,7 +126,6 @@ class ChangeSettingCommand : SubCommand {
                         return@executes 1
                     }
 
-                    // 最後の1つは削除させないガード
                     if (currentList.size <= 1) {
                         context.source.sender.sendMessage(Component.text("これ以上マップを削除できません（最低1つのマップが必要です）。", NamedTextColor.RED))
                         return@executes 1
@@ -120,19 +134,18 @@ class ChangeSettingCommand : SubCommand {
                     currentList.remove(mapName)
                     config.mapList = currentList
 
-                    // もし現在選択中のマップを消した場合は、リストの最初の要素を自動的に再選択する
                     if (config.selectedMap == mapName) {
                         config.selectedMap = currentList.first()
                     }
 
                     manager.save()
+                    com.eastcompany.eastsub.jinro.manager.SettingNotifier.notify(context.source.sender, "マップ一覧")
                     refreshUI(context.source)
                     context.source.sender.sendMessage(Component.text("マップ「${mapName}」を削除しました。", NamedTextColor.YELLOW))
                     1
                 }
             )
 
-        // すべてのサブツリーを親コマンド "change" にバインド
         return changeBase
             .then(valueChangeTree)
             .then(mapCycleTree)
@@ -140,9 +153,6 @@ class ChangeSettingCommand : SubCommand {
             .then(mapDeleteTree)
     }
 
-    /**
-     * 安全に設定UIをチャット欄へ再描写する共通関数
-     */
     private fun refreshUI(source: CommandSourceStack) {
         val server = Bukkit.getServer()
         server.dispatchCommand(source.sender, "jinroclick other")

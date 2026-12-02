@@ -7,6 +7,7 @@ import com.eastcompany.eastsub.jinro.game.JinroPhase
 import com.eastcompany.eastsub.jinro.game.Role
 import com.eastcompany.eastsub.jinro.item.job.SpecialItem
 import com.eastcompany.eastsub.jinro.manager.JinroGameManager
+import io.papermc.paper.command.brigadier.argument.ArgumentTypes.player
 import net.kyori.adventure.text.Component
 import net.kyori.adventure.text.format.NamedTextColor
 import org.bukkit.Material
@@ -20,13 +21,14 @@ import org.bukkit.scheduler.BukkitRunnable
 
 class RoarItem : SpecialItem() {
     override val tag = "roar_0"
-    override val lore = listOf("\uE501で咆哮スキルを発動します(射程20マス) \uE500 + \uE501でスキル切り替え")
+    override val usage = "\uE501 前方に衝撃波（射程20マス・夜のみ） ／ \uE500+\uE501 切り裂くに切り替え"
     override val material = Material.BLAZE_ROD
 
     override val role = Role.JINRO
-    override val displayName = role.roleName + "\uE501で咆哮 スキル(射程20マス) \uE500 + \uE501でスキル切り替え 夜のみ使用可能"
+    override val displayName = "咆哮"
     override val model_key = "jinrou_0"
     override val cooldown_model_key = model_key + "_cooltime"
+    override fun abilityValues() = ability(roleData.jinro.slashDays, roleData.jinro.roarMax) // 切り裂きと同じ日数
     private val plugin = Jinro.instance
 
     override val syncedCooldownTags = listOf("jinrou_0")
@@ -59,13 +61,14 @@ class RoarItem : SpecialItem() {
             return false
         }
 
+        // 使えない状態なら、アイテムを書き換える前に抜ける
+        if (player.hasCooldown(material)) return false
+
         // ✅ 共通化したメソッドで手持ちのアイテムをクールダウン表示に書き換える
         val cooltimeItem = this.createCooldownItem()
         player.inventory.setItemInMainHand(cooltimeItem)
 
         var chargeTick = 0
-
-        if (player.hasCooldown(material)) return false
 
         player.world.playSound(player.location, Sound.ENTITY_WARDEN_ANGRY, 3.0f, 1.0f)
 
@@ -141,6 +144,8 @@ class RoarItem : SpecialItem() {
                     val targetGamePlayer = JinroGameManager.gamePlayers[entity.uniqueId] ?: continue
                     if (!targetGamePlayer.isAlive) continue
 
+                    // ログは倒す前に書く（倒した後だと「もともと死んでいた」扱いになり、結果が「倒せなかった」になるため）
+                    Jinro.instance.logManager.addSkillUsage(launcher.name , targetGamePlayer.name ,role, displayName)
                     executeDamage(entity, targetGamePlayer, launcherGame)
                     cancel()
                     return
@@ -163,6 +168,7 @@ class RoarItem : SpecialItem() {
 
         if (targetGamePlayer.role == Role.FOX || targetGamePlayer.Kishi || gamePlayer.role != this.role) return
 
-        targetPlayer.damage(40.0)
+        com.eastcompany.eastsub.jinro.game.GameLog.markKill(targetPlayer.uniqueId, gamePlayer.name, "咆哮")
+        targetPlayer.health = 0.0
     }
 }

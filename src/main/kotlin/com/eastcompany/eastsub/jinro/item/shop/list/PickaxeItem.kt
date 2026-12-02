@@ -1,7 +1,7 @@
 package com.eastcompany.eastsub.jinro.item.shop.list
 
 import com.eastcompany.eastsub.jinro.Jinro
-import com.eastcompany.eastsub.jinro.game.item.CustomItem
+import com.eastcompany.eastsub.jinro.item.shop.CustomItem
 import io.papermc.paper.block.BlockPredicate
 import io.papermc.paper.datacomponent.DataComponentTypes
 import io.papermc.paper.datacomponent.item.ItemAdventurePredicate
@@ -54,8 +54,11 @@ object PickaxeItem : CustomItem() {
         // --- 2. 攻撃力を 0 にする ---
         val zeroDamageModifier = AttributeModifier(
             NamespacedKey(Jinro.instance, "zero_attack_damage_pickaxe"),
+            // 素手と同じダメージにする：攻撃力を「足さない（+0）」だけにする。
+            // アイテムに攻撃力の設定を付けると、斧・ツルハシ本来の攻撃力・攻撃速度は使われなくなるので、
+            // プレイヤーの素の攻撃力（素手と同じ 1）と攻撃速度で殴ることになる
             0.0,
-            AttributeModifier.Operation.MULTIPLY_SCALAR_1,
+            AttributeModifier.Operation.ADD_NUMBER,
             EquipmentSlotGroup.MAINHAND
         )
         meta.removeAttributeModifier(Attribute.ATTACK_DAMAGE)

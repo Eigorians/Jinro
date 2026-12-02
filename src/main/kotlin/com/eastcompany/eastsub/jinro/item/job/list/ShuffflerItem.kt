@@ -14,13 +14,15 @@ import org.bukkit.event.player.PlayerInteractEvent
 
 class ShuffflerItem : SpecialItem() {
     override val tag = "shuffler_2"
-    override val lore = listOf("対象を\uE501で殺害 \uE500 + \uE501でスキル切り替え")
+    override val usage = "\uE501 対象を殺害 ／ + シャッフルに切り替え"
     override val material = Material.STICK
 
     override val role = Role.SHUFFLER
-    override val displayName = role.roleName + "スキル 切り裂く 対象を\uE501で殺害 \uE500 + \uE501でスキル切り替え"
+    override val displayName = "切り裂く"
     override val model_key = tag
     override val cooldown_model_key = model_key + "_cooltime"
+    override fun abilityValues() = ability(roleData.shuffler.slashDays, roleData.shuffler.slashMax)
+    // 「シャッフル」とはクールダウン・回数を共有しない（切り替えは同じアイテムのまま）
 
     override fun onRightClick(
         player: Player,
@@ -32,7 +34,7 @@ class ShuffflerItem : SpecialItem() {
             val nextTag = "shuffler_avility_2"
             val nextItem = Jinro.instance.itemManager.getSpecialItemByTag(nextTag) ?: return false
 
-            // クールダウン管理を含めたアイテム取得
+            // クールダウン管理を含めたアイテム取得（クールダウンはスキルごとに別）
             val status = Jinro.instance.itemManager.getAbilityStatus(player.uniqueId)[nextTag]
             val itemStack = if (status != null && nextItem.canUse(status)) {
                 nextItem.create()
@@ -61,10 +63,12 @@ class ShuffflerItem : SpecialItem() {
         // 共通化したメソッドで手持ちのアイテムをクールダウン表示に書き換える
         val cooltimeItem = this.createCooldownItem()
         player.inventory.setItemInMainHand(cooltimeItem)
+        Jinro.instance.logManager.addSkillUsage(player.name , targetPlayer.name ,role, displayName)
 
         // 条件判定とダメージ処理 (妖狐、騎士、または自身の役職がシャッフラーでない場合は不発)
         if (targetGamePlayer.role == Role.FOX || targetGamePlayer.Kishi || gamePlayer.role != this.role) return true
-        targetPlayer.damage(40.0, player)
+        com.eastcompany.eastsub.jinro.game.GameLog.markKill(targetPlayer.uniqueId, player.name, "切り裂く")
+        targetPlayer.health = 0.0
         return true
     }
 }

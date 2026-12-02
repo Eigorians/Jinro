@@ -6,7 +6,7 @@ import com.eastcompany.eastsub.jinro.config.*
 import com.eastcompany.eastsub.jinro.game.Camp
 import com.eastcompany.eastsub.jinro.game.Role
 import com.eastcompany.eastsub.jinro.manager.JinroGameManager
-import com.eastcompany.eastsub.jinro.manager.JinroScoreboardManager
+import com.eastcompany.eastsub.jinro.manager.utils.JinroScoreboardManager
 import com.mojang.brigadier.arguments.StringArgumentType
 import com.mojang.brigadier.builder.LiteralArgumentBuilder
 import io.papermc.paper.command.brigadier.CommandSourceStack
@@ -103,6 +103,14 @@ class JobSelectCommand : SubCommand {
                             sendIntConfigLine(sender, role, "回復日数", "knight.protection.cooldown_days", roleConfig.cooldownDays, "日")
                             sendIntConfigLine(sender, role, "最大回数", "knight.protection.max_uses", roleConfig.maxUses, "回")
                         }
+                        is MerosConfig -> {
+                            sendIntConfigLine(sender, role, "停止許容時間", "meros.run.stop_seconds", roleConfig.stopSeconds, "秒")
+                            sendIntConfigLine(sender, role, "報酬までの時間", "meros.run.reward_minutes", roleConfig.rewardMinutes, "分")
+                        }
+                        is com.eastcompany.eastsub.jinro.config.OjousamaConfig -> {
+                            sendIntConfigLine(sender, role, "回復日数", "ojousama.order.cooldown_days", roleConfig.cooldownDays, "日")
+                            sendIntConfigLine(sender, role, "最大回数", "ojousama.order.max_uses", roleConfig.maxUses, "回")
+                        }
                         is SoujiyaConfig -> {
                             sendIntConfigLine(sender, role, "回復日数", "cleaner.cleanup.cooldown_days", roleConfig.cooldownDays, "日")
                             sendIntConfigLine(sender, role, "最大回数", "cleaner.cleanup.max_uses", roleConfig.maxUses, "回")
@@ -112,7 +120,7 @@ class JobSelectCommand : SubCommand {
 
                             sender.sendMessage(Component.text("\n  [選択可能な役職一覧]", NamedTextColor.YELLOW))
 
-                            val allSelectable = Role.entries.filter { it != Role.MURABITO && it != Role.PONKOTSU }
+                            val allSelectable = Role.entries.filter { it != Role.MURABITO && it != Role.PONKOTSU && it != Role.MAGICAL_GIRL }
                             var rowComponent = Component.text("  ")
                             var countInRow = 0
 
@@ -149,7 +157,7 @@ class JobSelectCommand : SubCommand {
                             sender.sendMessage(Component.text("\n  [対象の村人陣営役職一覧]", NamedTextColor.YELLOW))
 
                             val villagerSelectable = Role.entries.filter {
-                                it.camp == Camp.VILLAGER && it != Role.MURABITO && it != Role.MAGICAL_GIRL
+                                it.camp == Camp.VILLAGER && it != Role.MURABITO && it != Role.MAGICAL_GIRL && it != Role.PONKOTSU
                             }
                             var rowComponent = Component.text("  ")
                             var countInRow = 0

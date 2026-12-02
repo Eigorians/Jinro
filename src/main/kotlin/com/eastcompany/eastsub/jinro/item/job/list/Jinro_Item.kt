@@ -14,13 +14,16 @@ import org.bukkit.event.player.PlayerInteractEvent
 
 class Jinro_Item : SpecialItem() {
     override val tag = "jinrou_0"
-    override val lore = listOf("対象を\uE501で殺害 \uE500 + \uE501でスキル切り替え")
+    override val usage = "\uE501 対象を殺害 ／ \uE500+\uE501 咆哮に切り替え"
     override val material = Material.STICK
 
     override val role = Role.JINRO
-    override val displayName = role.roleName + "スキル 切り裂く \uE501で対象を殺害 \uE500 + \uE501でスキル切り替え"
+    override val displayName = "切り裂く"
     override val model_key = tag
     override val cooldown_model_key = model_key + "_cooltime"
+    override fun abilityValues() = ability(roleData.jinro.slashDays, roleData.jinro.slashMax)
+    // 切り裂きを使ったら咆哮もクールダウンにする（逆方向は RoarItem 側で連動）
+    override val syncedCooldownTags = listOf("roar_0")
 
     override fun onRightClick(
         player: Player,
@@ -63,9 +66,17 @@ class Jinro_Item : SpecialItem() {
         val cooltimeItem = this.createCooldownItem()
         player.inventory.setItemInMainHand(cooltimeItem)
 
+        Jinro.instance.logManager.addSkillUsage(player.name , targetPlayer.name ,role, displayName)
+
+        val logger = Jinro.instance.logger
+        if(Jinro.instance.debug){
+            logger.info(player.name + "clicked role:" + gamePlayer.role + " jinin :" + gamePlayer.jinin)
+        }
+
         // 条件判定とダメージ処理 (妖狐、騎士、または自身の役職が人狼でない場合は不発)
         if (targetGamePlayer.role == Role.FOX || targetGamePlayer.Kishi || gamePlayer.role != this.role) return true
-        targetPlayer.damage(40.0, player)
+        com.eastcompany.eastsub.jinro.game.GameLog.markKill(targetPlayer.uniqueId, player.name, "切り裂く")
+        targetPlayer.health = 0.0
         return true
     }
 }

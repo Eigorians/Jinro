@@ -3,6 +3,7 @@ package com.eastcompany.eastsub.jinro.item.job.list
 import com.eastcompany.eastsub.jinro.Jinro
 import com.eastcompany.eastsub.jinro.game.Camp
 import com.eastcompany.eastsub.jinro.game.GamePlayer
+import com.eastcompany.eastsub.jinro.game.LogManager
 import com.eastcompany.eastsub.jinro.game.Role
 import com.eastcompany.eastsub.jinro.item.job.SpecialItem
 import com.eastcompany.eastsub.jinro.util.ClickTarget
@@ -17,14 +18,18 @@ import org.bukkit.event.player.PlayerInteractEvent
 import org.bukkit.persistence.PersistentDataType
 
 class CupidItem : SpecialItem() {
-    override val tag = "cupid_0"
-    override val lore = listOf("2人を恋人陣営にする（2人選択時に発動）")
+    override val tag = "cupid_2"
+    override val usage = "\uE501 2人を順に選んで恋人にする"
     override val material = Material.STICK
 
     override val role = Role.CUPID
-    override val displayName = role.roleName + "スキル 恋の矢"
+
+    // 初日の朝から使える
+    override val usableFromStart = true
+    override val displayName = "恋の矢"
     override val model_key = tag
     override val cooldown_model_key = model_key + "_cooltime"
+    override fun abilityValues() = ability(1, 1) // 1回のみ
     private val plugin = Jinro.instance
 
     override fun onRightClick(
@@ -72,7 +77,7 @@ class CupidItem : SpecialItem() {
                     .append(Component.text(targetPlayer.name).color(NamedTextColor.GREEN))
                     .append(Component.text(" を選びました。もう1人選択してください。"))
             )
-            return true
+            return false
         } else {
             // 【2人目の選択】
 
@@ -115,6 +120,9 @@ class CupidItem : SpecialItem() {
             // 次のターンのために選択データをリセット
             gamePlayer.firstLoveTarget = null
 
+            plugin.logManager.addSkillUsage(player.name , firstPlayer.name ,role, displayName)
+            plugin.logManager.addSkillUsage(player.name , targetPlayer.name ,role, displayName)
+
             // ⚠️★ここで役職不一致チェック（ポンコツ効果：メッセージだけ見せて内部処理を完全不発にする）
             if (gamePlayer.role != this.role) {
                 return true
@@ -126,6 +134,16 @@ class CupidItem : SpecialItem() {
 
             targetGamePlayer.isLovers = true
             targetGamePlayer.camp = Camp.LOVERS
+
+            val plugin = Jinro.instance // クラス内で取得済み
+
+            val log1 = LogManager.CampChangeLog(
+                player = firstTarget.name +" " + targetGamePlayer.name,
+                reason = LogManager.Reason.LOVERS,
+                executor = player.name
+            )
+
+            plugin.logManager.addCampChange(log1)
 
             // 恋人たちに送る【本物の通知】（本物の時だけ2人に送られる）
             val notificationComponent = Component.text()

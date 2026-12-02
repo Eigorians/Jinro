@@ -18,6 +18,8 @@ data class GamePlayer(
     // 現在の陣営（デフォルトは役職の陣営）
     var camp: Camp,
 
+    var jinin:Role,
+
     // 生死状態
     var isAlive: Boolean = true,
 
@@ -59,7 +61,6 @@ data class GamePlayer(
         player.activePotionEffects.forEach { effect ->
             player.removePotionEffect(effect.type)
         }
-
         // 5. ゲームモードをアドベンチャー（ADVENTURE）に変更
         player.gameMode = GameMode.ADVENTURE
     }

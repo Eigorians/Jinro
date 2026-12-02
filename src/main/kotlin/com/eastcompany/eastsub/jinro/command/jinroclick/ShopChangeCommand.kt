@@ -29,12 +29,13 @@ class ShopChangeCommand : SubCommand {
                         // 価格の増減ロジック（0G以下にはならないようにガード）
                         if (action == "up") {
                             currentMap[itemKey] = currentPrice + 1
-                        } else if (action == "down" && currentPrice > 0) {
+                        } else if (action == "down" && currentPrice > 1) {
                             currentMap[itemKey] = currentPrice - 1
                         }
 
                         config.shopPrices = currentMap
                         manager.save()
+                        com.eastcompany.eastsub.jinro.manager.SettingNotifier.notify(context.source.sender, "ショップの値段")
 
                         // 💡 【ヒント】再描画先（"jinroclick shop" コマンド側）で色分けするために、
                         // ここで判定用のロジックを整理、またはショップ表示側のクラスで以下の判定を行います。

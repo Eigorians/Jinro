@@ -3,6 +3,7 @@ package com.eastcompany.eastsub.jinro.item.job.list
 import com.eastcompany.eastsub.jinro.Jinro
 import com.eastcompany.eastsub.jinro.game.Camp
 import com.eastcompany.eastsub.jinro.game.GamePlayer
+import com.eastcompany.eastsub.jinro.game.LogManager
 import com.eastcompany.eastsub.jinro.game.Role
 import com.eastcompany.eastsub.jinro.item.JinroInventory
 import com.eastcompany.eastsub.jinro.item.job.SpecialItem
@@ -17,13 +18,19 @@ import org.bukkit.persistence.PersistentDataType
 
 class KaitouItem : SpecialItem() {
     override val tag = "kaitou_0"
-    override val lore = listOf("対象の役職を盗む")
+    override val usage = "\uE501 対象の役職を盗む（2日目の夜まで）"
     override val material = Material.STICK
 
     override val role = Role.KAITOU
-    override val displayName = role.roleName + "スキル 役職強奪"
+    override val displayName = "役職強奪"
     override val model_key = tag
     override val cooldown_model_key = model_key + "_cooltime"
+    override fun abilityValues() = ability(1, 1) // 1回のみ
+
+    // 試合開始直後から使えて、3日目の朝が始まると使えなくなる
+    override val usableFromStart = true
+    override fun isExpired() = JinroGameManager.currentDayCount >= 3
+    override val expiredMessage = "怪盗のスキルは2日目の夜までしか使えません。"
     private val plugin = Jinro.instance
 
     override fun onRightClick(
@@ -51,6 +58,9 @@ class KaitouItem : SpecialItem() {
 
         val targetPlayer = targetGamePlayer.player ?: return false
 
+
+        Jinro.instance.logManager.addSkillUsage(player.name , targetPlayer.name ,role, displayName)
+
         //ポンコツだった場合
         if (gamePlayer.role != this.role) {
             val randomRole = Role.entries.filter { it != this.role }.random()
@@ -63,6 +73,7 @@ class KaitouItem : SpecialItem() {
         val stolenCamp = stolenRole.camp
 
         gamePlayer.role = stolenRole
+        gamePlayer.jinin = stolenRole
         if (gamePlayer.camp != Camp.LOVERS && gamePlayer.camp != Camp.FOX) {
             gamePlayer.camp = stolenCamp
         }
@@ -74,6 +85,13 @@ class KaitouItem : SpecialItem() {
 
         player.sendMessage("あなたは ${targetPlayer.name} の役職を盗み、[${stolenRole.roleName}] になりました。")
         JinroInventory().setRoleItems(gamePlayer, player, gamePlayer.role)
+
+        val log = LogManager.RoleChangeLog(
+            player = gamePlayer.name,
+            reason = LogManager.Reason.KAITOU,
+            executor = player.name // 怪盗自身
+        )
+        Jinro.instance.logManager.addRoleChange(log)
 
         JinroGameManager.isCheckingEnabled = true
         return true

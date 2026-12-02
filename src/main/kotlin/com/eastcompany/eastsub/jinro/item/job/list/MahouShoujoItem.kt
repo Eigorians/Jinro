@@ -4,6 +4,7 @@ import com.eastcompany.eastsub.jinro.Jinro
 import com.eastcompany.eastsub.jinro.game.GamePlayer
 import com.eastcompany.eastsub.jinro.game.Role
 import com.eastcompany.eastsub.jinro.item.job.SpecialItem
+import io.papermc.paper.command.brigadier.argument.ArgumentTypes.player
 import org.bukkit.*
 import org.bukkit.entity.Player
 import org.bukkit.event.player.PlayerInteractEvent
@@ -16,13 +17,14 @@ import org.bukkit.util.Vector
 
 class MahouShoujoItem : SpecialItem() {
     override val tag = "mahou_shoujo_2"
-    override val lore = listOf("前方に魔法の弾を放つ")
+    override val usage = "\uE501 魔法弾を撃ち、当たった人を盲目にする"
     override val material = Material.CARROT_ON_A_STICK
 
     override val role = Role.MAGICAL_GIRL
-    override val displayName = "${role.roleName}スキル マジックブレット"
+    override val displayName = "マジックブレット"
     override val model_key = tag
-    override val cooldown_model_key = "_cooltime"
+    override val cooldown_model_key = model_key + "_cooltime"
+    override fun abilityValues() = ability(1, 0) // 毎日1回・回数無制限
 
     override fun onRightClick(
         player: Player,
@@ -178,8 +180,10 @@ class MahouShoujoItem : SpecialItem() {
 
                 // A. 盲目を3秒間付与 (引数: 効果、効果時間(ticks)、増幅、環境粒子か、渦巻き表示か)
                 // 最後の引数を「false」にすることで、データパックの「true（モヤモヤ非表示）」を完全再現
-                val blindness = PotionEffect(PotionEffectType.BLINDNESS, 3 * 20, 0, false, false)
+                val blindness = PotionEffect(PotionEffectType.BLINDNESS, 8 * 20, 0, false, false)
                 entity.addPotionEffect(blindness)
+
+                Jinro.instance.logManager.addSkillUsage(shooter.name , entity.name ,role, displayName)
 
                 // B. 被弾したプレイヤーを包む黒い煙 (40個) -> 全員に見える(force @a)
                 val headLocation = entity.location.add(0.0, 1.0, 0.0)

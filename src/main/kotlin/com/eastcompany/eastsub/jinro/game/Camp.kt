@@ -27,4 +27,5 @@ enum class Camp(
 
     // 6: victory_teruteru.png (てるてる)
     TERUTERU("てるてる陣営", "\uE50A", "minecraft:game_start_third", "6","teruteru_hat"),
+    DRAW("陣営なし", "\uE50A", "minecraft:game_start_third", "6","teruteru_hat"),
 }

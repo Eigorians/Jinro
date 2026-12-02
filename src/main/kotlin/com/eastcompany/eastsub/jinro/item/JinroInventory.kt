@@ -10,7 +10,7 @@ class JinroInventory {
 
     fun setRoleItems(gamePlayer: GamePlayer, player: Player, role: Role) {
 
-        val personalRoleBook = RoleBookManager.createRoleBook(gamePlayer.role)
+        val personalRoleBook = RoleBookManager.createRoleBook(role)
         player.inventory.setItem(7, personalRoleBook)
         Jinro.instance.itemManager.setupAbility(gamePlayer)
 

@@ -1,6 +1,6 @@
 package com.eastcompany.eastsub.jinro.item.shop
 
-import com.eastcompany.eastsub.jinro.game.item.CustomItem
+import com.eastcompany.eastsub.jinro.item.shop.CustomItem
 import com.eastcompany.eastsub.jinro.item.shop.list.*
 
 object ItemRegistry {
@@ -16,6 +16,10 @@ object ItemRegistry {
         PickaxeItem,           // 頑丈なツルハシ (id: "pickaxe")
         NormalBowItem,         // 頑丈な弓 (id: "normal_bow")
         NormalArrowItem,       // 普通の弓矢 (id: "normal_arrow")
+        FireWandItem,          // 炎の杖 (id: "fire_wand")
+        IceWandItem,           // 氷の杖 (id: "ice_wand")
+        ThunderWandItem,       // 雷の杖 (id: "thunder_wand")
+        HealWandItem,          // 回復の杖 (id: "heal_wand")
 
         // --- 特殊能力ツール系 ---
         BlindnessToolItem,     // 盲目付与ツール (id: "blindness_tool")
@@ -24,7 +28,13 @@ object ItemRegistry {
 
         // --- 消耗品・投擲・食料系 ---
         InvisibilityPotionItem,// 透明化のポーション (id: "invisibility_potion")
+        SwiftnessPotionItem,           // 俊敏のポーション (id: "swiftness")
+        PoisonSplashPotionItem,        // 毒のスプラッシュポーション (id: "poison")
+        SlownessSplashPotionItem,      // 鈍化のスプラッシュポーション (id: "slowness")
+        RegenerationSplashPotionItem,  // 再生のスプラッシュポーション (id: "regeneration")
         SmokeBombItem,         // 煙玉 (id: "smoke_bomb")
+        IceSwordItem,          // 氷の剣 (id: "ice_sword"。クエストでだけ並ぶ)
+        JobGuideItem,          // 就職案内書 (id: "job_guide"。クエストでだけ並ぶ)
         TntBombItem,           // 手投げ爆弾 (id: "tnt_bomb")
         BreadOneItem,          // 焼きたてのパン 1個 (id: "bread_1")
         BreadFiveItem          // 焼きたてのパン 5個 (id: "bread_5")

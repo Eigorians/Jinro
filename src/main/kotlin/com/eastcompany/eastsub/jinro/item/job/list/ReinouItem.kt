@@ -1,5 +1,6 @@
 package com.eastcompany.eastsub.jinro.item.job.list
 
+import com.eastcompany.eastsub.jinro.Jinro
 import com.eastcompany.eastsub.jinro.game.Camp
 import com.eastcompany.eastsub.jinro.game.GamePlayer
 import com.eastcompany.eastsub.jinro.game.Role
@@ -7,38 +8,35 @@ import com.eastcompany.eastsub.jinro.item.job.SpecialItem
 import com.eastcompany.eastsub.jinro.manager.JinroGameManager
 import com.eastcompany.eastsub.jinro.util.ClickTarget
 import com.eastcompany.eastsub.jinro.util.TargetFinder
+import io.papermc.paper.command.brigadier.argument.ArgumentTypes.entity
 import org.bukkit.Material
 import org.bukkit.NamespacedKey
 import org.bukkit.entity.Interaction
 import org.bukkit.entity.Player
+import org.bukkit.event.player.PlayerInteractEntityEvent
 import org.bukkit.event.player.PlayerInteractEvent
 import org.bukkit.persistence.PersistentDataType
 import java.util.*
 
 class ReinouItem : SpecialItem() {
     override val tag = "reinou_0"
-    override val lore = listOf("お墓を右クリックで霊能し、人狼か人間かを見分ける")
+    override val usage = "お墓に\uE501 その人が人狼だったかを調べる"
     override val material = Material.STICK
 
     override val role = Role.REINOU
-    override val displayName = role.roleName + "スキル 霊能する 墓を\uE501"
+    override val displayName = "霊能"
     override val model_key = tag
     override val cooldown_model_key = model_key + "_cooltime"
+    override fun abilityValues() = ability(roleData.reinou.cooldownDays, roleData.reinou.maxUses)
 
-    override fun onRightClick(
+    override fun onRightClickEntity(
         player: Player,
         gamePlayer: GamePlayer,
-        event: PlayerInteractEvent
+        event: PlayerInteractEntityEvent
     ): Boolean {
-        // 💡 冒頭の手動クールダウンチェック（PDC取得）はManager側で判定されるため削除しました。
+        val target = event.rightClicked
 
-        // 4マス以内のターゲットを検索
-        val targetFinder = TargetFinder(player, 4.0)
-        val target = targetFinder.findTarget()
-
-        // ターゲットがプレイヤーではなく、エンティティ（お墓のInteraction）であることをチェック
-        if (target !is ClickTarget.EntityTarget) return false
-        val hitEntity = target.entity as? Interaction ?: return false
+        val hitEntity = target as? Interaction ?: return false
 
         // 永続化キーを定義してお墓のデータをロード
         val graveKey = NamespacedKey.fromString("werewolf:grave") ?: return false
@@ -58,6 +56,8 @@ class ReinouItem : SpecialItem() {
         val cooltimeItem = this.createCooldownItem()
         player.inventory.setItemInMainHand(cooltimeItem)
 
+        Jinro.instance.logManager.addSkillUsage(player.name , deadGamePlayer.name ,role, displayName)
+
         // ❌ 偽物対策: 使用者の役職が「霊能者」ではない場合、常に「人狼ではない」と表示して終了
         if (gamePlayer.role != this.role) {
             player.sendMessage("§d[霊能結果] ${deadGamePlayer.name} は §b人狼ではない §dようだ。")
@@ -70,6 +70,8 @@ class ReinouItem : SpecialItem() {
         } else {
             player.sendMessage("§d[霊能結果] ${deadGamePlayer.name} は §b人狼ではない §dようだ。")
         }
+
+
         return true
     }
 }

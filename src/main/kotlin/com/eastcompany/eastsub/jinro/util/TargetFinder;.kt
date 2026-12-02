@@ -18,7 +18,7 @@ class TargetFinder(private val player: Player, private val maxDistance: Double =
             player.eyeLocation,
             player.location.direction,
             maxDistance
-        ) { entity -> entity != player } // 自分自身を除外
+        ) { entity -> entity != player && entity !is org.bukkit.entity.Display } // 自分自身と、ネームタグなどの表示用エンティティを除外
 
         val hitEntity = rayTraceResult?.hitEntity ?: return ClickTarget.Nothing
 

@@ -5,85 +5,85 @@ import com.eastcompany.eastsub.jinro.manager.JinroGameManager
 
 class GameEndChecker(private val gameManager: JinroGameManager) {
 
-    /**
-     * ゲーム終了をチェックし、終了条件を満たしていれば終了処理を実行する（毎フェーズ用）
-     */
-    fun checkGameEnd() {
-        val allPlayers = gameManager.gamePlayers.values
-        val alivePlayers = allPlayers.filter { it.isAlive }
-
-        if (alivePlayers.isEmpty()) {
-            JinroGameEndManager.endGame(null)
-            return
-        }
-
-        if (alivePlayers.all { it.camp == Camp.LOVERS }) {
-            JinroGameEndManager.endGame(Camp.LOVERS)
-            return
-        }
-
-        val isOnlyFoxCampAlive = alivePlayers.all { it.camp == Camp.FOX }
-        val isRealFoxDead = alivePlayers.none { it.role == Role.FOX }
-        if (isOnlyFoxCampAlive && isRealFoxDead) {
-            JinroGameEndManager.endGame(null)
-            return
-        }
-
-        val isGrimReaperAlone = alivePlayers.all { it.camp == Camp.GRIM_REAPER }
-        val isVillagerAllDead = alivePlayers.none { it.camp == Camp.VILLAGER }
-        val isJINROAllDead = alivePlayers.none { it.camp == Camp.JINRO }
-        val isGrimReaperAllDead = alivePlayers.none { it.camp == Camp.GRIM_REAPER }
-
-        val isGameOver = isGrimReaperAlone ||
-                (isVillagerAllDead && isGrimReaperAllDead) ||
-                (isJINROAllDead && isGrimReaperAllDead)
-
-        if (!isGameOver) return
-
-        val isFoxAlive = alivePlayers.any { it.role == Role.FOX }
-        val totalLoversAssigned = allPlayers.count { it.isLovers }
-        val aliveLoversCount = alivePlayers.count { it.isLovers }
-        val isLoversAlive = totalLoversAssigned >= 2 && aliveLoversCount >= 2
-
-        if (isLoversAlive) {
-            JinroGameEndManager.endGame(Camp.LOVERS)
-            return
-        }
-
-        if (isFoxAlive) {
-            JinroGameEndManager.endGame(Camp.FOX)
-            return
-        }
-
-        when {
-            isGrimReaperAlone -> JinroGameEndManager.endGame(Camp.GRIM_REAPER)
-            isVillagerAllDead -> JinroGameEndManager.endGame(Camp.JINRO)
-            else -> JinroGameEndManager.endGame(Camp.VILLAGER)
-        }
+    companion object {
+        /** デバッグモード中に最後に知らせた「本来の勝者」（同じ知らせを何度も出さないため） */
+        private var lastDebugWinner: Camp? = null
     }
 
     /**
-     * 💡 【新規追加】ゲーム開始時に、すでに終了条件を満たしてしまっているか検証する
-     * @return 終了条件を満たしている（設定が異常）なら true
+     * ゲーム終了を判定し、勝者（または継続null）を返す
      */
-    fun isInitialStateInvalid(): Boolean {
-        val alivePlayers = gameManager.gamePlayers.values.filter { it.isAlive }
+    fun calculateWinner(): Camp? {
+        val everyoneAlive = gameManager.gamePlayers.values.filter { it.isAlive }
+        if (everyoneAlive.isEmpty()) return Camp.DRAW
 
-        // 参加者がいない、または役職配布の時点で生存者がいない場合
-        if (alivePlayers.isEmpty()) return true
+        // お嬢様・走れメロス（本物）は勝敗の判定に含めない（元のデータパックの no_judgment と同じ）。
+        // 生き残っていれば、どの陣営が勝っても追加で勝利する（JinroGameEndManager）
+        val alivePlayers = everyoneAlive.filter { it.role != Role.OJOSAMA && it.role != Role.MEROS }
+        // 生き残りがお嬢様・走れメロスだけなら、村人陣営の勝利
+        if (alivePlayers.isEmpty()) return Camp.VILLAGER
+        val aliveCount = alivePlayers.size
 
-        // 全員が最初から恋人、または背徳者(狐なし)しかいない特異ケース
-        if (alivePlayers.all { it.camp == Camp.LOVERS }) return true
-        if (alivePlayers.all { it.camp == Camp.FOX } && alivePlayers.none { it.role == Role.FOX }) return true
+        // 1. 死神陣営の勝利 (最優先: 生存者が死神陣営のみ)
+        if (alivePlayers.all { it.camp == Camp.GRIM_REAPER }) return Camp.GRIM_REAPER
 
-        // 死神が単独生存、または村人全滅、人狼全滅の初期構成
-        val isGrimReaperAlone = alivePlayers.all { it.camp == Camp.GRIM_REAPER }
+        // 2. 恋人陣営のみ生存
+        if (alivePlayers.all { it.camp == Camp.LOVERS }) return Camp.LOVERS
+
+        // 3. 狐陣営（背徳者）のみ生存し、本物の妖狐が死んでいる → 引き分け
+        if (alivePlayers.all { it.camp == Camp.FOX } && alivePlayers.none { it.role == Role.FOX }) {
+            return Camp.DRAW
+        }
+
+        // 4. 通常勝利条件の判定（死神陣営が生存している間はゲーム継続）
         val isVillagerAllDead = alivePlayers.none { it.camp == Camp.VILLAGER }
-        val isJINROAllDead = alivePlayers.none { it.camp == Camp.JINRO }
+        val isJinroAllDead = alivePlayers.none { it.camp == Camp.JINRO }
         val isGrimReaperAllDead = alivePlayers.none { it.camp == Camp.GRIM_REAPER }
 
-        return isGrimReaperAlone ||
-                (isVillagerAllDead && isGrimReaperAllDead) ||
-                (isJINROAllDead && isGrimReaperAllDead)
+        val isGameOver = isGrimReaperAllDead && (isVillagerAllDead || isJinroAllDead)
+        if (!isGameOver) return null
+
+        // 5. 横取り判定
+        // 恋人陣営の勝利 (狐より優先): 恋人が2人以上生存している場合のみ
+        if (alivePlayers.count { it.isLovers } >= 2) return Camp.LOVERS
+
+        // 狐陣営の勝利
+        if (alivePlayers.any { it.role == Role.FOX }) return Camp.FOX
+
+        return when {
+            isVillagerAllDead && isJinroAllDead -> Camp.DRAW
+            isVillagerAllDead -> Camp.JINRO
+            else -> Camp.VILLAGER
+        }
+    }
+
+    fun checkGameEnd() {
+        if (JinroGameManager.debugMode) {
+            notifyDebugWinner()
+            return
+        }
+        if (!JinroGameManager.isCheckingEnabled) {
+            JinroGameManager.isCheckingEnabled = true
+            return
+        }
+        val winner = calculateWinner() ?: return
+        JinroGameEndManager.endGame(winner)
+    }
+
+    /** デバッグモード中：本来なら試合が終わるタイミングで、一度だけ知らせる */
+    private fun notifyDebugWinner() {
+        val winner = calculateWinner()
+        if (winner == lastDebugWinner) return
+        lastDebugWinner = winner
+        if (winner == null) return
+        val result = if (winner == Camp.DRAW) "引き分け" else "${winner.campName}の勝利"
+        val message = net.kyori.adventure.text.Component.text(
+            "⚠ デバッグモードのため試合を続けます（本来はここで $result）。終えるときは /jinro stop、元に戻すときは /jinro debug off",
+            net.kyori.adventure.text.format.NamedTextColor.YELLOW)
+        org.bukkit.Bukkit.getOnlinePlayers().filter { it.hasPermission("jinro.admin") }.forEach { it.sendMessage(message) }
+    }
+
+    fun isInitialStateInvalid(): Boolean {
+        return calculateWinner() != null
     }
 }

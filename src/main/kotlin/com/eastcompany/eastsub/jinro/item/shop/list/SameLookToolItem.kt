@@ -2,7 +2,7 @@ package com.eastcompany.eastsub.jinro.item.shop.list
 
 import com.eastcompany.eastsub.jinro.Jinro
 import com.eastcompany.eastsub.jinro.constant.JinroKeys
-import com.eastcompany.eastsub.jinro.game.item.CustomItem
+import com.eastcompany.eastsub.jinro.item.shop.CustomItem
 import com.eastcompany.eastsub.jinro.manager.JinroGameManager
 import net.kyori.adventure.key.Key
 import net.kyori.adventure.text.Component
@@ -115,10 +115,10 @@ object SameLookToolItem : CustomItem() {
             target.addPotionEffect(PotionEffect(PotionEffectType.INVISIBILITY, durationTicks.toInt(), 0, true, false))
 
             // 💡 3. 専用の統一防具を一斉装着 (すでに着ている場合も上書き)
-            target.inventory.helmet = helmet
-            target.inventory.chestplate = chestplate
-            target.inventory.leggings = leggings
-            target.inventory.boots = boots
+            target.inventory.setHelmet(helmet)
+            target.inventory.setChestplate(chestplate)
+            target.inventory.setLeggings(leggings)
+            target.inventory.setBoots(boots)
 
             // 💡 4. アナウンスタイトル (\uE001) の表示
             val startTitle = Title.title(
@@ -144,11 +144,14 @@ object SameLookToolItem : CustomItem() {
                     // 防御力を初期値に戻す
                     target.getAttribute(Attribute.ARMOR)?.baseValue = 0.0
 
-                    // 容姿統一ツールで配られた防具だけを狙って安全に消去
-                    if (isDisguiseArmor(target.inventory.helmet)) target.inventory.helmet = null
-                    if (isDisguiseArmor(target.inventory.chestplate)) target.inventory.chestplate = null
-                    if (isDisguiseArmor(target.inventory.leggings)) target.inventory.leggings = null
-                    if (isDisguiseArmor(target.inventory.boots)) target.inventory.boots = null
+                    val air = ItemStack(Material.AIR)
+
+                    with(target.inventory) {
+                        if (isDisguiseArmor(helmet)) setHelmet(air)
+                        if (isDisguiseArmor(chestplate)) setChestplate(air)
+                        if (isDisguiseArmor(leggings)) setLeggings(air)
+                        if (isDisguiseArmor(boots)) setBoots(air)
+                    }
 
                     // 終了アナウンスタイトル (\uE002) の表示
                     val endTitle = Title.title(

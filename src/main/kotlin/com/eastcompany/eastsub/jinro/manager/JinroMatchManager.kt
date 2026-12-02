@@ -26,7 +26,21 @@ object JinroMatchManager {
     val spectators = mutableSetOf<UUID>()
     val nonParticipants = mutableSetOf<UUID>()
 
+    /** 開始カウントダウン中か（この間はロビーの参加ボタンを隠す） */
+    var isCountingDown = false
+        set(value) {
+            if (field == value) return
+            field = value
+            runCatching { com.eastcompany.eastsub.jinro.manager.DisplayManager.refreshButtonVisibility() }
+        }
+
     var isRecruiting = false
+        // 変わったらロビーの参加／募集ボタンの表示も合わせる
+        set(value) {
+            if (field == value) return
+            field = value
+            runCatching { com.eastcompany.eastsub.jinro.manager.DisplayManager.refreshButtonVisibility() }
+        }
 
     fun getTotalRelevantPlayers(): Int {
         val onlineIds = Bukkit.getOnlinePlayers().map { it.uniqueId }.toSet()
@@ -38,24 +52,37 @@ object JinroMatchManager {
      * 15秒のカウントダウンを開始する（事前の安全チェックとロビーテレポート含む）
      */
     fun startCountdown() {
+
+        // 選ばれたマップが不完全なら、設定が揃っているほかのマップに切り替える（ロビー表示を出す前に決める）
+        resolveStartableMap()
+
+        plugin.displayManager.deleteAllEntities()
+
         val configManager = plugin.configManager
         val config = configManager.gameConfig
         val selectedMapName = config.selectedMap
         val mapData = config.mapData[selectedMapName]
 
+        plugin.displayManager.spawnAll()
+
         // ─── 🛡️ マップロケーションの完全性チェック ───
         if (mapData == null || !isMapDataValid(mapData)) {
             val host = hostUniqueId?.let { Bukkit.getPlayer(it) }
-            val errorMsg = Component.text("❌ マップ「$selectedMapName」の設定（ロビー、スポーン、ショップ、裁判所）が不完全なため、ゲームを開始できません。", NamedTextColor.WHITE)
+            val errorMsg = Component.text("❌ マップ「$selectedMapName」の設定（ロビー、マップ範囲と基準点〔/jinro area build〕、ショップ、裁判所、処刑場）が不完全なため、ゲームを開始できません。", NamedTextColor.WHITE)
 
             host?.sendMessage(errorMsg) ?: Bukkit.broadcast(errorMsg)
             return
         }
 
-        // 募集受付を終了、タスク初期化
+        // 募集受付を終了、タスク初期化（先にカウント中にして、ボタンが「募集」に一瞬戻らないようにする）
+        isCountingDown = true
         isRecruiting = false
         countdownTask?.cancel()
         clearBossBar()
+
+        repeat(20) {
+            broadcastMessage(Component.text(""))
+        }
 
         // ─── 🚀 プレイヤーをロビーへ即座にテレポート ───
         val lobbyLocation = mapData.lobby
@@ -81,11 +108,13 @@ object JinroMatchManager {
                 player.showBossBar(bossBar)
             }
         }
+        val time = if (plugin.debug) 3 else 15
+
 
         // ─── ⏳ 15秒カウントダウンタスク開始 ───
         countdownTask = object : BukkitRunnable() {
-            var timeLeft = 3
-            val maxTime = 3.0f
+            var timeLeft = time
+            val maxTime = time
 
             override fun run() {
                 timeLeft--
@@ -119,22 +148,80 @@ object JinroMatchManager {
 
                 // 0秒になったら終了、GameManagerを起動！
                 if (timeLeft <= 0) {
+                    repeat(20) {
+                        broadcastMessage(Component.text(""))
+                    }
                     cancel()
                     countdownTask = null
                     clearBossBar()
 
                     // ✨ 💡 ここでJinroGameManagerへ参加者・観戦者リストを渡してバトンタッチ！
                     JinroGameManager.startGame(participants, spectators)
+                    isCountingDown = false
                 }
             }
         }
         countdownTask?.runTaskTimer(plugin, 20L, 20L)
     }
 
-    private fun isMapDataValid(data: MapData): Boolean {
+    /**
+     * デバッグ用：オンラインの全員を参加者にして、カウントダウンなしで即座に開始する
+     * @return 開始できたら true
+     */
+    fun forceStart(host: UUID?, sender: org.bukkit.command.CommandSender): Boolean {
+        resolveStartableMap()
+        val config = plugin.configManager.gameConfig
+        val mapData = config.mapData[config.selectedMap]
+        if (mapData == null || !isMapDataValid(mapData)) {
+            sender.sendMessage(Component.text("❌ マップ「${config.selectedMap}」の設定（ロビー、マップ範囲と基準点〔/jinro area build〕、ショップ、裁判所、処刑場）が不完全なため、開始できません。", NamedTextColor.RED))
+            return false
+        }
+
+        // 対象：実行者と同じワールドにいる、スペクテーター以外のプレイヤー
+        // （コンソールから実行した場合はロビーのワールド）
+        val world = (sender as? org.bukkit.entity.Player)?.world ?: mapData.lobby?.world
+        if (world == null) {
+            sender.sendMessage(Component.text("❌ 対象のワールドがわかりません。", NamedTextColor.RED))
+            return false
+        }
+
+        reset()
+        hostUniqueId = host
+        world.players
+            .filter { it.gameMode != org.bukkit.GameMode.SPECTATOR }
+            .forEach { participants += it.uniqueId }
+        if (participants.isEmpty()) {
+            sender.sendMessage(Component.text("❌ ワールド「${world.name}」に、スペクテーター以外のプレイヤーがいません。", NamedTextColor.RED))
+            return false
+        }
+
+        broadcastMessage(Component.text("⚡ 強制開始：ワールド「${world.name}」のスペクテーター以外の${participants.size}人を参加者として開始します。", NamedTextColor.GOLD))
+        JinroGameManager.startGame(participants.toSet(), emptySet())
+        return true
+    }
+
+    /**
+     * 選ばれているマップで開始できないとき、開始できるほかのマップを探して切り替える。
+     * どのマップもだめなら何もしない（そのあとのチェックでエラーを出す）。
+     */
+    private fun resolveStartableMap() {
+        val manager = plugin.configManager
+        val config = manager.gameConfig
+        val current = config.selectedMap
+        if (config.mapData[current]?.let { isMapDataValid(it, current) } == true) return
+
+        val candidates = (config.mapList + config.mapData.keys).distinct()
+        val found = candidates.firstOrNull { name -> config.mapData[name]?.let { isMapDataValid(it, name) } == true } ?: return
+
+        config.selectedMap = found
+        manager.save()
+        broadcastMessage(Component.text("⚠ マップ「$current」は設定が不完全なため、開始できるマップ「$found」に切り替えました。", NamedTextColor.YELLOW))
+    }
+
+    private fun isMapDataValid(data: MapData, mapName: String = plugin.configManager.gameConfig.selectedMap): Boolean {
         return data.lobby != null &&
-                data.spawns.isNotEmpty() &&
-                data.shops.isNotEmpty() &&
+                (data.spawns.isNotEmpty() || com.eastcompany.eastsub.jinro.manager.utils.WalkableArea.exists(mapName)) &&
+                (data.shops.isNotEmpty() || data.categoryShops.values.any { it.isNotEmpty() }) &&
                 data.court != null &&
                 data.executionPlace !=  null
     }
@@ -163,6 +250,7 @@ object JinroMatchManager {
     fun reset() {
         countdownTask?.cancel()
         countdownTask = null
+        isCountingDown = false
         clearBossBar()
         hostUniqueId = null
         participants.clear()

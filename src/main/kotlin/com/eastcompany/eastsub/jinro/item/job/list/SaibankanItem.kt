@@ -14,13 +14,16 @@ import org.bukkit.persistence.PersistentDataType
 
 class SaibankanItem : SpecialItem() {
     override val tag = "saibankan_0"
-    override val lore = listOf("対象を後任にする")
+    override val usage = "\uE501 対象を裁判官の後任にする"
     override val material = Material.STICK
 
     override val role = Role.SAIBAN
-    override val displayName = role.roleName + "スキル 後任指名"
+    override val displayName = "後任指名"
     override val model_key = tag
     override val cooldown_model_key = model_key + "_cooltime"
+    override fun abilityValues() = ability(1, 1) // 1回のみ
+    // 初日の昼から使える
+    override val usableFromStart = true
     private val plugin = Jinro.instance
 
     override fun onRightClick(
@@ -52,6 +55,8 @@ class SaibankanItem : SpecialItem() {
         player.inventory.setItemInMainHand(cooltimeItem)
 
         player.sendMessage("あなたは ${targetPlayer.name} を後任に指名しました。")
+        Jinro.instance.logManager.addSkillUsage(player.name , targetGamePlayer.name ,role, displayName)
+
         if(gamePlayer.role != role)return true
 
         targetGamePlayer.isSaiban = true
@@ -59,6 +64,7 @@ class SaibankanItem : SpecialItem() {
         // 相手（クリックされた人物）へのメッセージ
         // 修正案
         targetPlayer.sendMessage("あなたは${player.name}により裁判官の後任に選ばれました。")
+
         return true
     }
 }

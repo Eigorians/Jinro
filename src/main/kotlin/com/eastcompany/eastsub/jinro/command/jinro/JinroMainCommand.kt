@@ -1,6 +1,5 @@
 package com.eastcompany.eastsub.jinro.command.jinro
 
-import com.eastcompany.eastsub.jinro.command.SettingCommand
 import com.mojang.brigadier.builder.LiteralArgumentBuilder
 import io.papermc.paper.command.brigadier.CommandSourceStack
 import io.papermc.paper.command.brigadier.Commands
@@ -11,12 +10,20 @@ object JinroCommand {
 
     // 派生させたいサブコマンドのインスタンスをここにまとめる（インポート）
     private val subCommands = listOf<SubCommand>(
+        RecruitCommand(),
         StartCommand(),
+        ForceStartCommand(),
+        BookCommand(),
+        QuestCommand(),
+        DebugCommand(),
+        AreaCommand(),
         StopCommand(),
         settingCommand,
         MapCommand(),
         SpawnGraveCommand(),
-        ResourcePackCommand()
+        ResourcePackCommand(),
+        ShowJobCommand(),
+        RolesCommand()
     )
 
     fun create(): LiteralArgumentBuilder<CommandSourceStack> {

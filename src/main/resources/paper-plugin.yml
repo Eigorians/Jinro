@@ -1,4 +1,6 @@
 name: Jinro
 version: '1.0-SNAPSHOT'
 main: com.eastcompany.eastsub.jinro.Jinro
-api-version: '1.21'
+api-version: '26.3'
+
+softdepend: [ViaVersion]

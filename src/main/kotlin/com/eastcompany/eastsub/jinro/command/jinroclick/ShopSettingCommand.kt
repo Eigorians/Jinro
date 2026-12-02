@@ -18,14 +18,23 @@ class ShopSettingCommand : SubCommand {
     private val items = listOf(
         "パン" to "bread_1", "パンx5" to "bread_5", "剣" to "wood_sword",
         "鉄の剣" to "iron_sword", "弓" to "bow", "矢" to "arrow",
+        "炎の杖" to "fire_wand", "氷の杖" to "ice_wand", "雷の杖" to "thunder_wand", "回復の杖" to "heal_wand",
         "斧" to "axe", "つるはし" to "pickaxe", "煙玉" to "smoke",
         "爆弾" to "bomb", "盲目付与" to "blind", "容姿統一ツール" to "disguise",
-        "発光" to "glowing", "透明ポーション" to "invisibility"
+        "発光" to "glowing", "透明ポーション" to "invisibility",
+        "俊敏ポーション" to "swiftness", "毒(投)" to "poison",
+        "鈍化(投)" to "slowness", "再生(投)" to "regeneration"
     )
 
     override fun register(): LiteralArgumentBuilder<CommandSourceStack> {
         return Commands.literal(name).executes { context ->
             val sender = context.source.sender
+
+            // プレイヤーにはウィンドウで表示する（コンソールは従来のチャット表示）
+            if (sender is org.bukkit.entity.Player) {
+                ShopSettingDialog.open(sender)
+                return@executes 1
+            }
             val config = plugin.configManager.gameConfig
             val prices = config.shopPrices
             val defaultPrices = config.defaultShopPrices // ✨ 追加したデフォルト価格マップ

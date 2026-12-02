@@ -1,34 +1,47 @@
 package com.eastcompany.eastsub.jinro.listener
 
+import com.eastcompany.eastsub.jinro.game.GameEndChecker
 import com.eastcompany.eastsub.jinro.Jinro
+import com.eastcompany.eastsub.jinro.command.jinro.ResourcePackCommand
 import com.eastcompany.eastsub.jinro.constant.JinroKeys
 import com.eastcompany.eastsub.jinro.game.Camp
-import com.eastcompany.eastsub.jinro.game.GameEndChecker
+import com.eastcompany.eastsub.jinro.game.GamePlayer
 import com.eastcompany.eastsub.jinro.game.JinroPhase
+import com.eastcompany.eastsub.jinro.game.LogManager
 import com.eastcompany.eastsub.jinro.game.Role
 import com.eastcompany.eastsub.jinro.item.JinroInventory
 import com.eastcompany.eastsub.jinro.manager.JinroGameManager
-import com.eastcompany.eastsub.jinro.manager.JinroTeamManager
+import com.eastcompany.eastsub.jinro.manager.JinroMatchManager
+import com.eastcompany.eastsub.jinro.manager.utils.JinroTeamManager
 import com.eastcompany.eastsub.jinro.manager.JinroTimeManager
+import com.eastcompany.eastsub.jinro.manager.DisplayManager
+import io.papermc.paper.event.player.AsyncChatEvent
 import org.bukkit.*
 import org.bukkit.entity.Interaction
 import org.bukkit.entity.ItemDisplay
 import org.bukkit.entity.Player
 import org.bukkit.event.EventHandler
+import org.bukkit.event.EventPriority
 import org.bukkit.event.Listener
+import org.bukkit.event.block.Action
+import org.bukkit.event.entity.EntityDamageEvent
 import org.bukkit.event.entity.PlayerDeathEvent
 import org.bukkit.event.inventory.InventoryClickEvent
 import org.bukkit.event.player.PlayerDropItemEvent
+import org.bukkit.event.player.PlayerInteractEvent
 import org.bukkit.event.player.PlayerJoinEvent
+import org.bukkit.event.player.PlayerQuitEvent
 import org.bukkit.event.player.PlayerSwapHandItemsEvent
 import org.bukkit.inventory.ItemStack
 import org.bukkit.inventory.meta.SkullMeta
 import org.bukkit.persistence.PersistentDataType
+import org.bukkit.scheduler.BukkitRunnable
 import org.bukkit.util.Transformation
-import org.bukkit.util.Vector
 import org.joml.Quaternionf
 import org.joml.Vector3f
 import java.util.*
+import kotlin.math.cos
+import kotlin.math.sin
 
 class JinroPlayerListener : Listener {
 
@@ -36,6 +49,13 @@ class JinroPlayerListener : Listener {
     fun onPlayerJoin(event: PlayerJoinEvent) {
         val player = event.player
         JinroTimeManager.getBossBar()?.addPlayer(player)
+
+        // ログアウト中に死亡扱いになった人（不在のまま処刑された人など）は、戻ってきたら観戦にする
+        val gamePlayer = JinroGameManager.gamePlayers[player.uniqueId] ?: return
+        if (JinroGameManager.isGameRunning && !gamePlayer.isAlive) {
+            player.gameMode = GameMode.SPECTATOR
+            JinroTeamManager.joinSpectatorTeam(player)
+        }
     }
 
     // 💡 追加: 試合中に特定の役職アイテムを捨てるのをキャンセルする
@@ -72,35 +92,71 @@ class JinroPlayerListener : Listener {
         val uuid = player.uniqueId
         val gamePlayer = JinroGameManager.gamePlayers[uuid] ?: return
 
-        // --- 魔法少女の蘇生ルート ---
-        if (gamePlayer.role == Role.MAGICAL_GIRL && gamePlayer.camp != Camp.KYOJIN &&
-            JinroGameManager.currentPhase != JinroPhase.COURT && JinroGameManager.currentPhase != JinroPhase.EXECUTION) {
+        if (!gamePlayer.isAlive) return
 
-            gamePlayer.camp = Camp.KYOJIN
-            event.isCancelled = true // 蘇生のためここだけキャンセル
+        // 💡 health = 0.0 での即死はEntityDamageEventを通らないため、死亡時にも魔法少女の蘇生を判定する
+        // 誰に・何で倒されたか（スキルなら倒す直前に記録してある。なければ最後に受けたダメージから）
+        val (killerName, cause) = com.eastcompany.eastsub.jinro.game.GameLog.takeKill(uuid) ?: run {
+            val killer = player.killer
+            val damageCause = player.lastDamageCause?.cause?.name ?: "不明"
+            val how = when (player.lastDamageCause?.cause) {
+                org.bukkit.event.entity.EntityDamageEvent.DamageCause.ENTITY_ATTACK,
+                org.bukkit.event.entity.EntityDamageEvent.DamageCause.ENTITY_SWEEP_ATTACK -> "近接攻撃"
+                org.bukkit.event.entity.EntityDamageEvent.DamageCause.PROJECTILE -> "飛び道具"
+                org.bukkit.event.entity.EntityDamageEvent.DamageCause.ENTITY_EXPLOSION,
+                org.bukkit.event.entity.EntityDamageEvent.DamageCause.BLOCK_EXPLOSION -> "爆発"
+                org.bukkit.event.entity.EntityDamageEvent.DamageCause.FALL -> "落下"
+                org.bukkit.event.entity.EntityDamageEvent.DamageCause.POISON -> "毒"
+                org.bukkit.event.entity.EntityDamageEvent.DamageCause.STARVATION -> "餓死"
+                else -> damageCause
+            }
+            killer?.name to how
+        }
 
-            player.inventory.clear()
-            player.health = 20.0
-            JinroInventory().setRoleItems(gamePlayer, player, Role.MAGICAL_GIRL)
-
-            player.sendMessage("あなたは死亡し魔法少女になった！\n『陣営』人狼に変更")
-            val loc = player.location
-            loc.world.playSound(loc, Sound.ITEM_TRIDENT_THUNDER, 1.5f, 0.8f)
-            loc.world.playSound(loc, Sound.PARTICLE_SOUL_ESCAPE, 1.5f, 1.0f)
-            spawnRebornParticles(player)
+        if (canMagicalGirlRebirth(gamePlayer)) {
+            com.eastcompany.eastsub.jinro.game.GameLog.writeDeath(player.name, gamePlayer.role, killerName, "$cause → 魔法少女として生き返った")
+            event.isCancelled = true
+            triggerMagicalGirlRebirth(player, gamePlayer)
             return
+        }
+        com.eastcompany.eastsub.jinro.game.GameLog.writeDeath(player.name, gamePlayer.role, killerName, cause)
+
+        event.keepInventory = true
+        event.drops.clear()
+        event.deathMessage(null)
+
+        gamePlayer.isAlive = false
+
+        if(gamePlayer.isLovers){
+            JinroGameManager.gamePlayers.values.forEach { targetPlayer ->
+                if(targetPlayer.isLovers && targetPlayer.uuid != gamePlayer.uuid && targetPlayer.isAlive){
+                    com.eastcompany.eastsub.jinro.game.GameLog.markKill(targetPlayer.uuid, null, "恋人（${gamePlayer.name}）の後追い")
+                    targetPlayer.player?.health = 0.0
+                }
+            }
+        }
+        if(gamePlayer.role == Role.FOX){
+            var isFoxAlive = false
+            JinroGameManager.gamePlayers.values.forEach { targetPlayer ->
+                if(targetPlayer.role == Role.FOX && targetPlayer.uuid != gamePlayer.uuid && targetPlayer.isAlive){
+                    isFoxAlive = true
+                }
+            }
+            if(!isFoxAlive){
+                JinroGameManager.gamePlayers.values.forEach { targetPlayer ->
+                    if(targetPlayer.isAlive && targetPlayer.uuid != gamePlayer.uuid && targetPlayer.isHaitoku){
+                        com.eastcompany.eastsub.jinro.game.GameLog.markKill(targetPlayer.uuid, null, "妖狐の全滅による背教者の後追い")
+                        targetPlayer.player?.health = 0.0
+                    }
+                }
+            }
         }
 
         // --- 通常の死亡（スペクテーター化）ルート ---
-        if (!gamePlayer.isAlive) return
-        gamePlayer.isAlive = false
         JinroGameManager.activeSpectators.add(uuid)
 
         // ❌ event.isCancelled = true を削除！
         // 代わりにインベントリのドロップを防ぐ設定にする
-        event.keepInventory = true
-        event.drops.clear()
-        event.deathMessage(null)
 
         // お墓の生成
         spawnGraveVisual(player)
@@ -113,9 +169,35 @@ class JinroPlayerListener : Listener {
                 player.gameMode = GameMode.SPECTATOR
                 JinroTeamManager.joinSpectatorTeam(player)
             }
-        }, 1L)
+        }, 10L)
 
         GameEndChecker(JinroGameManager)
+    }
+
+    /** お墓を右クリックした人ごとの最後に名前を出した時刻（連打でチャットが流れないように） */
+    private val graveClickTimes = mutableMapOf<UUID, Long>()
+
+    /** お墓を右クリックすると、誰のお墓かチャットに出る（霊能者・シャーマンのスキルはそのまま動く） */
+    @EventHandler(priority = EventPriority.MONITOR)
+    fun onGraveClick(event: org.bukkit.event.player.PlayerInteractEntityEvent) {
+        if (event.hand != org.bukkit.inventory.EquipmentSlot.HAND) return
+        val grave = event.rightClicked as? Interaction ?: return
+        val pdc = grave.persistentDataContainer
+        val graveKey = NamespacedKey.fromString("werewolf:grave") ?: return
+        val ownerKey = NamespacedKey.fromString("werewolf:owner") ?: return
+        if (!pdc.has(graveKey, PersistentDataType.STRING)) return
+        val ownerId = pdc.get(ownerKey, PersistentDataType.STRING)?.let { runCatching { UUID.fromString(it) }.getOrNull() } ?: return
+
+        val now = System.currentTimeMillis()
+        if (now - (graveClickTimes[event.player.uniqueId] ?: 0L) < 1000L) return
+        graveClickTimes[event.player.uniqueId] = now
+
+        val name = JinroGameManager.gamePlayers[ownerId]?.name ?: Bukkit.getOfflinePlayer(ownerId).name ?: "?"
+        event.player.sendMessage(
+            net.kyori.adventure.text.Component.text("🪦 ", net.kyori.adventure.text.format.NamedTextColor.GRAY)
+                .append(net.kyori.adventure.text.Component.text(name, net.kyori.adventure.text.format.NamedTextColor.WHITE))
+                .append(net.kyori.adventure.text.Component.text(" のお墓", net.kyori.adventure.text.format.NamedTextColor.GRAY))
+        )
     }
 
     private fun spawnGraveVisual(player: Player) {
@@ -126,10 +208,12 @@ class JinroPlayerListener : Listener {
         val ownerKey = NamespacedKey.fromString("werewolf:owner") ?: return
         val graveId = UUID.randomUUID().toString()
         val ownerId = player.uniqueId.toString()
+        JinroGameManager.graveLocations += loc.clone()
 
         loc.world.spawn(loc, Interaction::class.java) { ent ->
             ent.interactionWidth = 0.6f
-            ent.interactionHeight = 0.6f
+            ent.interactionHeight = 1f
+            ent.isResponsive = true
             ent.persistentDataContainer.set(graveKey, PersistentDataType.STRING, graveId)
             ent.persistentDataContainer.set(ownerKey, PersistentDataType.STRING, ownerId)
         }
@@ -170,61 +254,228 @@ class JinroPlayerListener : Listener {
     }
 
     private fun getGroundLocation(startLoc: Location): Location {
+        // 真下に線を飛ばして、当たったブロックの上面（ハーフブロックや階段も実際の高さ）に置く。
+        // 草花などの通り抜けられるブロックと水・溶岩は無視して、その下の地面まで降ろす。
+        // 足元のブロックの中に少し埋まっていても拾えるよう、少し上から飛ばす。
         val world = startLoc.world
-        val cloneLoc = startLoc.clone()
-
-        while (cloneLoc.blockY >= world.minHeight) {
-            val block = cloneLoc.block
-            if (!block.type.isAir && block.type.isSolid) {
-                return cloneLoc.add(0.0, 1.0, 0.0)
+        val from = startLoc.clone().add(0.0, 0.5, 0.0)
+        val maxDistance = from.y - world.minHeight
+        if (maxDistance > 0) {
+            val hit = world.rayTraceBlocks(from, org.bukkit.util.Vector(0, -1, 0), maxDistance, FluidCollisionMode.NEVER, true)
+            if (hit != null) {
+                return startLoc.clone().apply { y = hit.hitPosition.y }
             }
-            cloneLoc.add(0.0, -1.0, 0.0)
         }
+        // 真下に何もない（奈落など）ときは、その場所でいちばん高いブロックの上
+        val top = world.getHighestBlockAt(startLoc)
+        if (!top.type.isAir) return startLoc.clone().apply { y = top.boundingBox.maxY.takeIf { it > top.y } ?: (top.y + 1.0) }
         return startLoc
     }
 
-    private fun spawnRebornParticles(player: Player) {
-        val world = player.world
-        // データパックに記述されていた Cloud Wolf's Grapher の全相対座標（紫の魔女粒子: witch）
-        // パーティクルコマンド: particle witch ^X ^Y ^Z 0 0 0 0 1 force @a
-        val localCoordinates = listOf(
-            Vector(0.000, 0.000, 0.700), Vector(0.286, 0.042, 0.638), Vector(0.521, 0.084, 0.464),
-            Vector(0.662, 0.126, 0.209), Vector(0.685, 0.168, -0.080), Vector(0.588, 0.209, -0.351),
-            Vector(0.389, 0.250, -0.555), Vector(0.126, 0.291, -0.658), Vector(-0.152, 0.331, -0.643),
-            Vector(-0.395, 0.370, -0.516), Vector(-0.562, 0.409, -0.301), Vector(-0.627, 0.447, -0.041),
-            Vector(-0.584, 0.485, 0.218), Vector(-0.441, 0.522, 0.439), Vector(-0.219, 0.559, 0.580),
-            Vector(0.044, 0.596, 0.619), Vector(0.302, 0.632, 0.553), Vector(0.509, 0.667, 0.392),
-            Vector(0.628, 0.702, 0.162), Vector(0.641, 0.737, -0.096), Vector(0.551, 0.771, -0.336),
-            Vector(0.373, 0.805, -0.517), Vector(0.133, 0.838, -0.605), Vector(-0.124, 0.871, -0.592),
-            Vector(-0.353, 0.903, -0.482), Vector(-0.508, 0.935, -0.293), Vector(-0.573, 0.967, -0.063),
-            Vector(-0.543, 0.998, 0.174), Vector(-0.422, 1.029, 0.375), Vector(-0.222, 1.059, 0.508),
-            Vector(0.017, 1.089, 0.553), Vector(0.254, 1.119, 0.505), Vector(0.449, 1.148, 0.373),
-            Vector(0.567, 1.176, 0.177), Vector(0.593, 1.205, -0.049), Vector(0.526, 1.233, -0.269),
-            Vector(0.377, 1.261, -0.441), Vector(0.165, 1.288, -0.534), Vector(-0.071, 1.315, -0.535),
-            Vector(-0.287, 1.341, -0.449), Vector(-0.444, 1.368, -0.294), Vector(-0.518, 1.393, -0.098),
-            Vector(-0.504, 1.419, 0.111), Vector(-0.404, 1.444, 1.444), Vector(-0.231, 1.469, 0.427),
-            Vector(-0.015, 1.493, 0.473), Vector(0.198, 1.517, 0.445), Vector(0.380, 1.541, 0.338),
-            Vector(0.499, 1.564, 0.173), Vector(0.537, 1.587, -0.019), Vector(0.492, 1.610, -0.207),
-            Vector(0.371, 1.632, -0.359), Vector(0.191, 1.654, -0.450), Vector(-0.014, 1.676, -0.468),
-            // snippetのBack部分から追加抽出したらせん後半データ
-            Vector(0.320, -0.890, -0.010), Vector(0.311, -0.870, -0.151), Vector(0.238, -0.848, -0.285),
-            Vector(1.107, -0.825, -0.381), Vector(-0.062, -0.800, -0.415), Vector(-0.239, -0.774, -0.373),
-            Vector(-0.389, -0.747, -0.255), Vector(-0.481, -0.718, -0.077), Vector(-0.490, -0.688, 0.132),
-            Vector(-0.409, -0.657, 0.334)
-        )
+    @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
+    fun onEntityDamage(event: EntityDamageEvent) {
+        val player = event.entity as? Player ?: return
+        if (!JinroGameManager.isGameRunning) return
+
+        // 1. 裁判中のダメージ無効化
+        if (JinroGameManager.currentPhase == JinroPhase.COURT || JinroGameManager.currentPhase == JinroPhase.EXECUTION) {
+            if (event.cause != EntityDamageEvent.DamageCause.CUSTOM) {
+                event.damage = 0.0
+            }
+            return
+        }
+
+        // 2. 魔法少女の死亡回避・蘇生判定
+        val gamePlayer = JinroGameManager.gamePlayers[player.uniqueId] ?: return
+        if (canMagicalGirlRebirth(gamePlayer) &&
+            (player.health - event.finalDamage) <= 0) { // 次のダメージで死ぬ場合
+
+            // ダメージを無効化して死亡を防ぐ
+            event.damage = 0.0
+            event.isCancelled = true
+
+            // 蘇生処理（魔法少女への覚醒）を実行
+            triggerMagicalGirlRebirth(player, gamePlayer)
+        }
     }
 
-    @EventHandler
-    fun onEntityDamage(event: org.bukkit.event.entity.EntityDamageEvent) {
-        if (event.entity !is Player) return
-        if (JinroGameManager.isGameRunning && (JinroGameManager.currentPhase == JinroPhase.COURT || JinroGameManager.currentPhase == JinroPhase.EXECUTION)) {
-            if (event.cause == org.bukkit.event.entity.EntityDamageEvent.DamageCause.CUSTOM) return
-            event.damage = 0.0
+    /**
+     * 冥界会話：試合中、死んだ参加者の発言は、生きている参加者には届かない。
+     * 死んだ参加者・観戦者・参加していない人にだけ「[冥界]」付きで見える。
+     * （生きている人の発言は今までどおり全員に届く。夜もチャットできる）
+     */
+    /**
+     * LunaChat（サーバー側）は古い形式のチャットイベントで受け取り、設定によっては自分で配り直す。
+     * その前（LOWEST）に、死んだ人の発言の受け取り手から生きている参加者を外しておく。
+     */
+    @Suppress("DEPRECATION")
+    @EventHandler(priority = EventPriority.LOWEST)
+    fun onDeadChatLegacy(event: org.bukkit.event.player.AsyncPlayerChatEvent) {
+        if (!JinroGameManager.isGameRunning) return
+        val gamePlayer = JinroGameManager.gamePlayers[event.player.uniqueId] ?: return
+        if (gamePlayer.isAlive) return
+        event.recipients.removeIf { JinroGameManager.gamePlayers[it.uniqueId]?.isAlive == true }
+    }
+
+    @EventHandler(priority = EventPriority.HIGH)
+    fun onDeadChat(event: AsyncChatEvent) {
+        if (!JinroGameManager.isGameRunning) return
+        val gamePlayer = JinroGameManager.gamePlayers[event.player.uniqueId] ?: return
+        if (gamePlayer.isAlive) return
+
+        // 生きている参加者を聞き手から外す
+        event.viewers().removeIf { viewer ->
+            viewer is Player && JinroGameManager.gamePlayers[viewer.uniqueId]?.isAlive == true
         }
+        // 先頭に [冥界] を付ける
+        val base = event.renderer()
+        val prefix = net.kyori.adventure.text.Component.text("[冥界] ", net.kyori.adventure.text.format.NamedTextColor.DARK_PURPLE)
+        event.renderer { source, displayName, message, viewer ->
+            prefix.append(base.render(source, displayName, message, viewer))
+        }
+    }
+
+    /**
+     * チャットの記録。最後（MONITOR）に、キャンセルされたものも含めて受け取る。
+     * LunaChat などがチャットをキャンセルして自分で送り直していても、元の発言を残せる。
+     */
+    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = false)
+    fun onChat(event: AsyncChatEvent){
+        val player = event.player
+        if (!JinroGameManager.isGameRunning) return
+        val plain = net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer.plainText()
+        val original = plain.serialize(event.originalMessage())
+        val shown = plain.serialize(event.message())
+
+        val gamePlayer = JinroGameManager.gamePlayers[player.uniqueId]
+        val who = when {
+            gamePlayer == null -> "外部"
+            !gamePlayer.isAlive -> "死亡"
+            else -> "生存"
+        }
+        val changed = if (shown != original) "  → 表示: $shown" else ""
+        val cancelled = if (event.isCancelled) "（キャンセル済み）" else ""
+        com.eastcompany.eastsub.jinro.game.GameLog.write("CHAT", "[$who] ${player.name}: $original$changed$cancelled")
+        // 前回のログ用：「名前[役職]: 発言」（死んだ人・参加者以外の発言は灰色）
+        if (!event.isCancelled || gamePlayer != null) {
+            val color = if (who == "生存") net.kyori.adventure.text.format.NamedTextColor.WHITE else net.kyori.adventure.text.format.NamedTextColor.GRAY
+            com.eastcompany.eastsub.jinro.game.GameLog.event(net.kyori.adventure.text.Component.text()
+                .append(if (who == "生存") net.kyori.adventure.text.Component.empty() else net.kyori.adventure.text.Component.text("[$who] ", net.kyori.adventure.text.format.NamedTextColor.DARK_GRAY))
+                .append(com.eastcompany.eastsub.jinro.game.GameLog.who(player.name))
+                .append(net.kyori.adventure.text.Component.text(": $original", color))
+                .build())
+        }
+
+        if (gamePlayer != null) {
+            // 死んだ人の発言は冥界会話（観戦者向け）として記録する
+            val team = if (gamePlayer.isAlive) LogManager.TeamType.PUBLIC else LogManager.TeamType.SPECTATOR
+            Jinro.instance.logManager.addChat(player.name, event.message(), team)
+        }
+    }
+
+    private fun canMagicalGirlRebirth(gamePlayer: GamePlayer): Boolean {
+        return gamePlayer.isAlive &&
+                gamePlayer.role == Role.MAGICAL_GIRL &&
+                gamePlayer.camp != Camp.KYOJIN &&
+                JinroGameManager.currentPhase != JinroPhase.COURT &&
+                JinroGameManager.currentPhase != JinroPhase.EXECUTION
+    }
+
+    private fun triggerMagicalGirlRebirth(player: Player, gamePlayer: GamePlayer) {
+        // 既存の蘇生処理ロジック
+        JinroGameManager.isCheckingEnabled = false
+
+        gamePlayer.camp = Camp.KYOJIN
+        gamePlayer.jinin = Role.MAGICAL_GIRL
+
+        // インベントリ（斧・ツルハシ・エメラルド・購入品）は残し、体力と効果だけ戻す
+        player.activePotionEffects.forEach { player.removePotionEffect(it.type) }
+        player.fireTicks = 0
+        player.foodLevel = 20
+        player.saturation = 5.0f
+        JinroInventory().setRoleItems(gamePlayer, player, Role.MAGICAL_GIRL)
+
+        player.sendMessage("あなたは死亡し魔法少女になった！\n『陣営』狂人に変更")
+        player.world.playSound(player.location, Sound.PARTICLE_SOUL_ESCAPE, 1.0f, 1.0f)
+
+        player.health = 20.0
+
+        val log = LogManager.CampChangeLog(
+            player = player.name,
+            reason = LogManager.Reason.MAGICGIRL,
+            executor = null
+        )
+        Jinro.instance.logManager.addCampChange(log)
+        playSpiralEffect(player)
     }
     @EventHandler
     fun onPlayerSwapHandItems(event: PlayerSwapHandItemsEvent) {
         if (!JinroGameManager.isGameRunning) return
         event.isCancelled = true
+    }
+
+    fun playSpiralEffect(player: Player,) {
+        object : BukkitRunnable() {
+            var tick = 0.0
+
+            override fun run() {
+                // プレイヤーがオフラインなら終了
+                if (!player.isOnline) {
+                    this.cancel()
+                    return
+                }
+
+                // 10秒(200tick)で停止する例
+                if (tick > 20.0) {
+                    this.cancel()
+                    return
+                }
+
+                val loc = player.location
+                // 螺旋の半径と上昇速度
+                val radius = 1.0
+                val y = tick * 0.5 // 上昇の高さ
+
+                // 円形の計算
+                val x = cos(tick) * radius
+                val z = sin(tick) * radius
+
+                val particleLoc = loc.add(x, y, z)
+
+                val dustOptions = Particle.DustOptions(Color.fromRGB(128, 0, 128), 1.0f)
+
+                loc.world?.spawnParticle(Particle.DUST, loc, 1, 0.0, 0.0, 0.0, 0.0, dustOptions)
+
+                tick += 0.2 // 回転の細かさ
+            }
+        }.runTaskTimer(Jinro.instance, 0L, 1L)
+    }
+    @EventHandler
+    fun onFarmlandTrample(event: PlayerInteractEvent) {
+        val player = event.player
+        if (!JinroGameManager.isGameRunning) return
+        val gamePlayer = JinroGameManager.gamePlayers[player.uniqueId] ?: return
+        if (event.action == Action.PHYSICAL && event.clickedBlock?.type == Material.FARMLAND) {
+            event.isCancelled = true
+        }
+    }
+
+    @EventHandler
+    fun onJoinEvnet(event: PlayerJoinEvent) {
+        val player = event.player
+        if (!JinroGameManager.isGameRunning) return
+        val gamePlayer = JinroGameManager.gamePlayers[player.uniqueId] ?: return
+        // まだセットされていなければ送信（適用済み・ダウンロード中なら何もしない）
+        ResourcePackCommand.sendPackToPlayer(player)
+    }
+
+    @EventHandler
+    fun onJoin(event: PlayerJoinEvent) {
+        DisplayManager.refreshStatusDisplay()
+    }
+
+    @EventHandler
+    fun onQuit(event: PlayerQuitEvent) {
+        DisplayManager.refreshStatusDisplay()
     }
 }

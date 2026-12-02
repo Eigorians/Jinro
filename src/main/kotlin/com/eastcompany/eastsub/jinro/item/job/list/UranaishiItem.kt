@@ -1,5 +1,6 @@
 package com.eastcompany.eastsub.jinro.item.job.list
 
+import com.eastcompany.eastsub.jinro.Jinro
 import com.eastcompany.eastsub.jinro.game.Camp
 import com.eastcompany.eastsub.jinro.game.GamePlayer
 import com.eastcompany.eastsub.jinro.game.Role
@@ -12,13 +13,14 @@ import org.bukkit.event.player.PlayerInteractEvent
 
 class UranaishiItem : SpecialItem() {
     override val tag = "uranai_0"
-    override val lore = listOf("対象を\uE501で占い、人狼か人間かを見分ける")
+    override val usage = "\uE501 対象が人狼かどうかを占う"
     override val material = Material.STICK
 
     override val role = Role.URANAI
-    override val displayName = role.roleName + "スキル 占う 対象を\uE501"
+    override val displayName = "占い"
     override val model_key = tag
     override val cooldown_model_key = model_key + "_cooltime"
+    override fun abilityValues() = ability(roleData.uranai.cooldownDays, roleData.uranai.maxUses)
 
     override fun onRightClick(
         player: Player,
@@ -40,6 +42,8 @@ class UranaishiItem : SpecialItem() {
         val cooltimeItem = this.createCooldownItem()
         player.inventory.setItemInMainHand(cooltimeItem)
 
+        Jinro.instance.logManager.addSkillUsage(player.name , targetPlayer.name ,role, displayName)
+
         if (gamePlayer.role != this.role) {
             player.sendMessage("§d[占い結果] ${targetPlayer.name} は §b人狼ではない §dようだ。")
             return true
@@ -47,7 +51,8 @@ class UranaishiItem : SpecialItem() {
 
         if (targetGamePlayer.role == Role.FOX) {
             player.sendMessage("§d[占い結果] ${targetPlayer.name} は §b人狼ではない §dようだ。")
-            targetPlayer.damage(40.0 , player)
+            com.eastcompany.eastsub.jinro.game.GameLog.markKill(targetPlayer.uniqueId, player.name, "占いの呪殺")
+            targetPlayer.health = 0.0
             targetPlayer.sendMessage("§cあなたは${player.name}に占われ、呪殺されてしまった…！")
             return true
         }

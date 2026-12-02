@@ -36,14 +36,13 @@ class MapCommand : SubCommand {
                     .append(Component.text(">", NamedTextColor.GREEN).decoration(TextDecoration.BOLD, true)
                         .clickEvent(ClickEvent.runCommand("/jinroclick mapchange up")))
 
-                // ツール入手ボタンの行
-                val toolLine = Component.text("  [ マップ作成ツールを入手 ]", NamedTextColor.AQUA)
-                    .decoration(TextDecoration.UNDERLINED, true)
-                    .clickEvent(ClickEvent.runCommand("/jinroclick maptool"))
-
                 sender.sendMessage(selectLine)
                 sender.sendMessage(Component.text("")) // 空行
-                sender.sendMessage(toolLine)
+                // ツール入手ボタン（マップ設定・資源設定・ギミック設定・クエスト設定・ロビー設定）
+                sender.sendMessage(Component.text("ツールを入手:", NamedTextColor.GRAY))
+                (sender as? org.bukkit.entity.Player)?.let {
+                    com.eastcompany.eastsub.jinro.command.jinroclick.MapToolClickCommand().sendMenu(it)
+                }
                 val backButton = Component.text()
                     .append(Component.text("\n\uF003"))
                     .clickEvent(ClickEvent.runCommand("/jinro setting"))
@@ -71,6 +70,7 @@ class MapCommand : SubCommand {
                     config.selectedMap = mapName
 
                     manager.save()
+                    com.eastcompany.eastsub.jinro.manager.SettingNotifier.notify(context.source.sender, "マップ一覧")
                     context.source.sender.sendMessage(Component.text("マップ「${mapName}」を作成し、選択しました。", NamedTextColor.GREEN))
                     1
                 }
@@ -118,6 +118,7 @@ class MapCommand : SubCommand {
                     }
 
                     manager.save()
+                    com.eastcompany.eastsub.jinro.manager.SettingNotifier.notify(context.source.sender, "マップ一覧")
                     context.source.sender.sendMessage(Component.text("マップ「${mapName}」を削除しました。", NamedTextColor.YELLOW))
                     1
                 }

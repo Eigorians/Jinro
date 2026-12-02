@@ -28,6 +28,7 @@ class MapCycleCommand : SubCommand {
 
                     // Configに即時保存
                     manager.save()
+                    com.eastcompany.eastsub.jinro.manager.SettingNotifier.notify(context.source.sender, "マップ")
                 }
 
                 // 「その他の設定」画面を再描画して最新のマップ名にする

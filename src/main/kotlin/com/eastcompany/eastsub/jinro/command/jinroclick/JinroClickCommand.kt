@@ -16,13 +16,15 @@ object JinroClickCommand {
         JobSettingCommand(),   // 追加
         JobSelectCommand(),    // 追加
         JobChangeCommand(),    // 追加
+        JobPresetCommand(),    // /jinroclick jobpreset <人数>
         ShopSettingCommand(), // ⚠️追加: /jinroclick shop
         ShopChangeCommand(),
         MapCycleCommand(),
         MapChangeClickCommand(), // ⚠️ 追加：/jinroclick mapchange
         MapToolClickCommand(),
         SelectClickCommand(),  // /jinroclick select [status]
-        LaunchClickCommand()
+        LaunchClickCommand(),
+        QuestSettingCommand()   // /jinroclick quest
     )
 
     fun create(): LiteralArgumentBuilder<CommandSourceStack> {
@@ -34,8 +36,13 @@ object JinroClickCommand {
                 1
             }
 
+        // 参加者が押すボタン（参加・観戦の選択、主催者の開始）以外は管理者だけ。
+        // 設定の変更やマップツールを誰でも使えないようにする
+        val forEveryone = setOf("select", "launch")
         for (sub in subCommands) {
-            mainCommand.then(sub.register())
+            val node = sub.register()
+            if (sub.name !in forEveryone) node.requires { it.sender.hasPermission("jinro.admin") }
+            mainCommand.then(node)
         }
 
         return mainCommand

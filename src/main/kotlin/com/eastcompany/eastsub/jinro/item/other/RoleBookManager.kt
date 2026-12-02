@@ -16,34 +16,42 @@ object RoleBookManager {
 
     private val bookFont = Key.key("minecraft:role_book")
 
-    /**
-     * 📖 指定された役職（Role）専用の解説本を生成する
-     */
     fun createRoleBook(role: Role): ItemStack {
         val book = ItemStack(Material.WRITTEN_BOOK)
         val meta = book.itemMeta as? BookMeta ?: return book
 
-        // 本のタイトル・製作者を設定
         meta.title(Component.text("役職本"))
         meta.author(Component.text("east_company"))
 
-        // ─── 🏷️ 参考コードに合わせた item_model の設定 ───
         val modelId = when (role.camp) {
             Camp.VILLAGER -> "camp_villager"
             Camp.JINRO, Camp.KYOJIN -> "camp_wolf"
             else -> "camp_third"
         }
 
-        // NamespacedKey を生成して setItemModel に流し込む
         val modelKey = NamespacedKey.fromString("minecraft:book/$modelId")
         meta.setItemModel(modelKey)
 
-        // プレイヤーの役職データのみを流し込んで1ページ作成
+        // 1. コマンドの定義
+        val command = when {
+            role.camp == Camp.JINRO || role == Role.KYOUSHIN -> "/jinroviewpartner jinro"
+            role == Role.KYOUYUU -> "/jinroviewpartner KYOUYUU"
+            else -> null
+        }
+
+        // 2. メインコンテンツをComponentとして作成し、コマンドを付与
+        var content = Component.text(role.role_book_1)
+            .append(Component.text("\uF992"))
+            .append(Component.text(role.role_book_r))
+
+        command?.let {
+            content = content.clickEvent(net.kyori.adventure.text.event.ClickEvent.runCommand(it))
+        }
+
+        // 3. ページ全体の構築
         val pageComponent = Component.text()
             .append(Component.text("\uF990\uE000\uF991"))
-            .append(Component.text(role.role_book_1)) // 割り当てられた役職の左ページ
-            .append(Component.text("\uF992"))
-            .append(Component.text(role.role_book_r)) // 割り当てられた役職の右ページ
+            .append(content)
             .append(Component.text("\uF993"))
             .font(bookFont)
             .color(NamedTextColor.WHITE)

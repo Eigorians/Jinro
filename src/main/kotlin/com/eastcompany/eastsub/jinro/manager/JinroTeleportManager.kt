@@ -21,16 +21,18 @@ object JinroTeleportManager {
         }
 
         // ─── 🟢 2. 参加者をスポーン位置へなるべくばらつくようにテレポート ───
-        val spawnStrings = mapData.spawns
-        if (spawnStrings.isEmpty()) return
-
-        val spawnLocations = mapData.spawns.toMutableList()
+        // 到達可能マップがあれば、その中から全員がなるべく離れるように選ぶ
+        val aliveCount = JinroGameManager.gamePlayers.values.count { it.isAlive && it.player != null }
+        val spread = com.eastcompany.eastsub.jinro.manager.utils.WalkableArea.spreadLocations(selectedMapName, aliveCount)
+        val spawnLocations = (if (spread.isNotEmpty()) spread else mapData.spawns).toMutableList()
         if (spawnLocations.isEmpty()) return
 
         // GameManagerが保持する本番参加者のPlayer実体を取得
-        val activePlayers = JinroGameManager.gamePlayers.values.mapNotNull { gPlayer ->
-            gPlayer.player
-        }.toMutableList()
+        // 死んで観戦中の人は動かさない（裁判のあとに呼ばれたときのため）
+        val activePlayers = JinroGameManager.gamePlayers.values
+            .filter { it.isAlive }
+            .mapNotNull { gPlayer -> gPlayer.player }
+            .toMutableList()
 
         if (activePlayers.isEmpty()) return
 

@@ -1,4 +1,4 @@
-package com.eastcompany.eastsub.jinro.game.item
+package com.eastcompany.eastsub.jinro.item.shop
 
 import com.eastcompany.eastsub.jinro.Jinro
 import net.kyori.adventure.text.Component
@@ -49,7 +49,7 @@ abstract class CustomItem {
      * 右クリックしたときの効果を処理するメソッド
      * @return 効果が正常に発動した場合は true、不発（クールダウン中など）なら false
      */
-    fun handleRightClick(player: Player, itemStack: ItemStack): Boolean {
+    open fun handleRightClick(player: Player, itemStack: ItemStack): Boolean {
         if (!hasRightClickEffect) return false
 
         // 各アイテム固有の効果を実行

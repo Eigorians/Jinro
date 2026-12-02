@@ -1,7 +1,10 @@
 package com.eastcompany.eastsub.jinro.command.jinroclick
 
+import com.eastcompany.eastsub.jinro.Jinro
+import com.eastcompany.eastsub.jinro.command.jinro.ResourcePackCommand
 import com.eastcompany.eastsub.jinro.command.jinro.SubCommand
 import com.eastcompany.eastsub.jinro.manager.JinroMatchManager // ✨ 募集管理はすべてここ
+import com.eastcompany.eastsub.jinro.manager.DisplayManager
 import com.mojang.brigadier.arguments.StringArgumentType
 import com.mojang.brigadier.builder.LiteralArgumentBuilder
 import io.papermc.paper.command.brigadier.CommandSourceStack
@@ -29,10 +32,21 @@ class SelectClickCommand : SubCommand {
                         return@executes 1
                     }
 
+                    // 💡 参加のみバージョン制限（観戦・不参加は誰でも選択可能）
+                    if (status == "participant" && getClientProtocolVersion(player) <= MAX_UNSUPPORTED_PROTOCOL) {
+                        player.sendMessage(
+                            Component.text("⚠️ あなたのマイクラのバージョン（1.21.1以下）では、リソースパックが正常に読み込ません。", NamedTextColor.RED)
+                        )
+                        return@executes 1
+                    }
+
                     // 1. まず全てのリストから除外
                     JinroMatchManager.participants.remove(uuid)
                     JinroMatchManager.spectators.remove(uuid)
                     JinroMatchManager.nonParticipants.remove(uuid)
+
+                    // まだセットされていなければ送信（適用済み・ダウンロード中なら何もしない）
+                    ResourcePackCommand.sendPackToPlayer(player)
 
                     // 2. 選択されたステータスに追加
                     when (status) {
@@ -49,6 +63,8 @@ class SelectClickCommand : SubCommand {
                             player.sendMessage(Component.text("ステータスを「不参加」に変更しました。", NamedTextColor.GRAY))
                         }
                     }
+
+                    DisplayManager.refreshStatusDisplay()
 
                     // 3. リアルタイム集計
                     val pCount = JinroMatchManager.participants.size
@@ -96,5 +112,29 @@ class SelectClickCommand : SubCommand {
                     1
                 }
             )
+    }
+
+    companion object {
+        /** 1.21 / 1.21.1 のプロトコル番号。これ以下のクライアントは参加不可 */
+        private const val MAX_UNSUPPORTED_PROTOCOL = 767
+
+        /**
+         * クライアントの実際のプロトコル番号を取得する。
+         * ViaVersion経由の接続ではサーバー側のバージョンに見えるため、ViaVersionがあればそちらから取得する。
+         */
+        fun getClientProtocolVersion(player: Player): Int {
+            if (Bukkit.getPluginManager().isPluginEnabled("ViaVersion")) {
+                try {
+                    val viaClass = Class.forName("com.viaversion.viaversion.api.Via")
+                    val api = viaClass.getMethod("getAPI").invoke(null)
+                    val version = api.javaClass.getMethod("getPlayerVersion", java.util.UUID::class.java)
+                        .invoke(api, player.uniqueId) as Int
+                    if (version > 0) return version
+                } catch (_: Exception) {
+                    // 取得できない場合はPaperの値にフォールバック
+                }
+            }
+            return player.protocolVersion
+        }
     }
 }

@@ -3,7 +3,7 @@ package com.eastcompany.eastsub.jinro.game
 import com.eastcompany.eastsub.jinro.Jinro
 import com.eastcompany.eastsub.jinro.config.EmptyConfig
 import com.eastcompany.eastsub.jinro.config.IRoleConfig
-import com.eastcompany.eastsub.jinro.item.KishiItem
+import com.eastcompany.eastsub.jinro.item.job.list.KishiItem
 import com.eastcompany.eastsub.jinro.item.job.SpecialItem
 import com.eastcompany.eastsub.jinro.item.job.list.*
 
@@ -47,7 +47,8 @@ enum class Role(
     KYOUYUU("共有者", "Kyouyuu", Camp.VILLAGER, "\uE105", "\uE105", "\uE105", "\uE10A", "\uE10B", { NoSkill() }, { EmptyConfig }),
     PONKOTSU("ポンコツ", "Ponkotsu", Camp.VILLAGER, "\uE108", "\uE108", "\uE107", "\uE110", "\uE111", { NoSkill() }, { it.roleConfigManager.roleData.ponkotsu }),
     PANYA("パン屋", "Panya", Camp.VILLAGER, "\uE106", "\uE106", "\uE106", "\uE10C", "\uE10D", { NoSkill() }, { EmptyConfig }),
-    OJOSAMA("お嬢様", "Ojousama", Camp.VILLAGER, "\uE107", "\uE107", "\uE108", "\uE10E", "\uE10F", { NoSkill() }, { EmptyConfig }),
+    OJOSAMA("お嬢様", "Ojousama", Camp.VILLAGER, "\uE107", "\uE107", "\uE108", "\uE10E", "\uE10F", { OjousamaItem() }, { it.roleConfigManager.roleData.ojousama }),
+    MEROS("走れメロス", "Meros", Camp.VILLAGER, "", "", "", "", "", { NoSkill() }, { it.roleConfigManager.roleData.meros }),
     KAITOU("怪盗", "Kaitou", Camp.VILLAGER, "\uE10B", "\uE10B", "\uE10B", "\uE116", "\uE117", { KaitouItem() }, { EmptyConfig }),
     MAGICAL_GIRL("魔法少女", "Mahou Shoujo", Camp.VILLAGER, "\uE110", "\uE110", "\uE110", "\uE120", "\uE121", { MahouShoujoItem() }, { it.roleConfigManager.roleData.magicalGirl }),
 

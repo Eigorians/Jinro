@@ -42,11 +42,19 @@ class RoleConfigManager(private val plugin: JavaPlugin) {
 
         // --- KISHI (騎士) ---
         const val DEFAULT_KISHI_COOLDOWN_DAYS = 1
-        const val DEFAULT_KISHI_MAX_USES = 0
+        const val DEFAULT_KISHI_MAX_USES = 1 // 護衛は試合終了まで続くので、初期値は1回
 
         // --- SOUJIYA (掃除屋) ---
         const val DEFAULT_SOUJIYA_COOLDOWN_DAYS = 1
         const val DEFAULT_SOUJIYA_MAX_USES = 0
+
+        // --- OJOSAMA (お嬢様：お嬢様の一声) 元のデータパックと同じく 回復1日・1回 ---
+        const val DEFAULT_OJOSAMA_COOLDOWN_DAYS = 1
+        const val DEFAULT_OJOSAMA_MAX_USES = 1
+
+        // --- MEROS (走れメロス) 元のデータパックと同じく 停止許容3秒・報酬まで12分 ---
+        const val DEFAULT_MEROS_STOP_SECONDS = 3
+        const val DEFAULT_MEROS_REWARD_MINUTES = 12
 
         // --- PONKOTSU (ポンコツ) ---
         const val DEFAULT_PONKOTSU_IS_WEREWOLF_ROLE = true
@@ -174,6 +182,14 @@ class RoleConfigManager(private val plugin: JavaPlugin) {
             magicalGirl = MagicalGirlConfig(
                 isDummyRole = config.getBoolean("magical_girl.is_dummy_role", DEFAULT_MAGICAL_GIRL_IS_DUMMY_ROLE),
                 selectableRoles = loadedMagicalRoles // 💡 反映
+            ),
+            ojousama = OjousamaConfig(
+                cooldownDays = config.getInt("ojousama.order.cooldown_days", DEFAULT_OJOSAMA_COOLDOWN_DAYS),
+                maxUses = config.getInt("ojousama.order.max_uses", DEFAULT_OJOSAMA_MAX_USES)
+            ),
+            meros = MerosConfig(
+                stopSeconds = config.getInt("meros.run.stop_seconds", DEFAULT_MEROS_STOP_SECONDS),
+                rewardMinutes = config.getInt("meros.run.reward_minutes", DEFAULT_MEROS_REWARD_MINUTES)
             )
         )
     }
@@ -198,64 +214,16 @@ class RoleConfigManager(private val plugin: JavaPlugin) {
             plugin.logger.severe("role.yml の保存に失敗しました: ${it.message}")
         }
     }
-    fun getAbilityValues(abilityId: String): AbilityValues {
-        val abilityValues = stringtoAbility(abilityId)
-        if(abilityValues.maxUses == 0){
-            abilityValues.denymaxUsess = true
+    /** 複数の値をまとめて書き込み、1回だけ保存する（設定ウィンドウ用） */
+    fun updateAndSaveAll(values: Map<String, Any>) {
+        values.forEach { (path, value) -> config.set(path, value) }
+        runCatching {
+            config.save(configFile)
+            mapToClass()
+        }.onFailure {
+            plugin.logger.severe("role.yml の保存に失敗しました: ${it.message}")
         }
-        else{
-            abilityValues.denymaxUsess = false
-        }
-        return  abilityValues
     }
 
-    fun stringtoAbility(abilityId: String): AbilityValues {
-        return when (abilityId.lowercase()) {
-            "assassin_0" -> AbilityValues(
-                cooldownDays = roleData.assassin.slashDays,
-                maxUses = roleData.assassin.slashMax
-            )
-            "jinrou_0" -> AbilityValues(
-                cooldownDays = roleData.jinro.slashDays,
-                maxUses = roleData.jinro.slashMax
-            )
-            "roar_0" -> AbilityValues(
-                cooldownDays = roleData.jinro.slashDays,
-                maxUses = roleData.jinro.roarMax
-            )
-            "kishi_0" -> AbilityValues(
-                cooldownDays = roleData.kishi.cooldownDays,
-                maxUses = roleData.kishi.maxUses
-            )
-            "reinou_0" -> AbilityValues(
-                cooldownDays = roleData.reinou.cooldownDays,
-                maxUses = roleData.reinou.maxUses
-            )
-            "shaman_0" -> AbilityValues(
-                cooldownDays = roleData.shaman.cooldownDays,
-                maxUses = roleData.shaman.maxUses
-            )
-            "shuffler_2" -> AbilityValues(
-                cooldownDays = roleData.shuffler.slashDays,
-                maxUses = roleData.shuffler.slashDays
-            )
-            "shuffler_avility_2" -> AbilityValues(
-                    cooldownDays = roleData.shuffler.slashDays,
-                    maxUses = roleData.shuffler.shuffleMax
-            )
-            "soujiya_0" -> AbilityValues(
-                cooldownDays = roleData.soujiya.cooldownDays,
-                maxUses = roleData.soujiya.maxUses
-            )
-            "uranai_0" -> AbilityValues(
-                cooldownDays = roleData.uranai.cooldownDays,
-                maxUses = roleData.uranai.maxUses
-            )
-            "mahou_shoujo_2" -> AbilityValues(
-                cooldownDays = 1,
-                maxUses = 0
-            )
-            else -> AbilityValues( 1 ,true, 1) // 該当なし
-        }
-    }
+    // スキルごとのクールダウン日数・回数上限は、各スキルアイテムの abilityValues() に移動した
 }

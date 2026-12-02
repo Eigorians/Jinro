@@ -1,12 +1,13 @@
 package com.eastcompany.eastsub.jinro.manager
 
+import com.eastcompany.eastsub.jinro.game.GameEndChecker
 import com.eastcompany.eastsub.jinro.Jinro
 import com.eastcompany.eastsub.jinro.config.SaibanConfig
-import com.eastcompany.eastsub.jinro.game.GameEndChecker
 import com.eastcompany.eastsub.jinro.game.JinroPhase
 import com.eastcompany.eastsub.jinro.game.Role
 import com.eastcompany.eastsub.jinro.item.shop.list.BreadOneItem
 import com.eastcompany.eastsub.jinro.manager.JinroMatchManager.nonParticipants
+import com.eastcompany.eastsub.jinro.manager.utils.JinroCourtManager
 import net.kyori.adventure.key.Key
 import net.kyori.adventure.sound.Sound
 import net.kyori.adventure.text.Component
@@ -35,9 +36,11 @@ object JinroTimeManager {
     private const val TIME_COURT = 6000L
     private const val TIME_EXECUTION = 6000L
     private const val TIME_NIGHT = 18000L
+    private const val TIME_MORNING = 1000L
 
     fun startTimer() {
         stopTimer()
+        resumeAfterCourt = null
         val config = plugin.configManager.gameConfig
 
         JinroGameManager.currentPhase = JinroPhase.FIRST_DAY
@@ -58,11 +61,29 @@ object JinroTimeManager {
                     return
                 }
 
-                if (JinroGameManager.isCheckingEnabled) {
-                    endChecker.checkGameEnd()
-                } else {
-                    JinroGameManager.isCheckingEnabled = true
+                val config = plugin.configManager.gameConfig
+                val y = config.mapData[config.selectedMap]?.undergroundY
+
+
+                if (y != null) {
+                    JinroGameManager.gamePlayers.values.forEach { gp ->
+                        if (nonParticipants.contains(gp.uuid)) return@forEach
+                        val player = gp.player ?: return@forEach
+                        if (gp.isAlive && player.location.y < y) {
+                            val glowEffect = org.bukkit.potion.PotionEffect(
+                                org.bukkit.potion.PotionEffectType.GLOWING,
+                                40,
+                                0,
+                                false,
+                                false,
+                                false
+                            )
+                            player.addPotionEffect(glowEffect)
+                        }
+                    }
                 }
+
+                    endChecker.checkGameEnd()
 
                 if (!JinroGameManager.isGameRunning) {
                     stopTimer()
@@ -72,10 +93,13 @@ object JinroTimeManager {
                 if (timeLeft > 0) {
                     timeLeft--
                     updateBossBarDisplay()
+                    com.eastcompany.eastsub.jinro.game.quest.QuestManager.onSecond(timeLeft, maxTimeOfPhase)
 
                     // ─── 💡 フェーズ毎の時間制限フック ───
                     when (JinroGameManager.currentPhase) {
                         // ❌ COURTフェーズ中の「timeLeft == 10」でのフックは、終了時集計にするため削除しました
+                        // 投票時間が残り少なくなったら、リアルタイムの投票表示を消す
+                        JinroPhase.COURT -> JinroCourtManager.onCourtSecond(timeLeft)
                         JinroPhase.EXECUTION -> {
                             if (timeLeft == 5) {
                                 JinroCourtManager.executeTarget() // 10秒のちょうど真ん中(残り5秒)で処刑執行
@@ -106,17 +130,23 @@ object JinroTimeManager {
             JinroPhase.COURT -> {
                 JinroCourtManager.checkMajorityAndGlow()
 
+                if(plugin.roleConfigManager.roleData.saiban.vanishGraveAfterTrial){
+                    JinroGameManager.removeGrave()
+                }
+
                 if (JinroCourtManager.executionTarget != null) {
                     prepareExecutionPhase()
                 } else {
-                    prepareDayPhase(fromCourt = true)
+                    afterCourt()
                 }
             }
-            JinroPhase.EXECUTION -> prepareDayPhase(fromCourt = true)
+            JinroPhase.EXECUTION -> afterCourt()
             JinroPhase.DAY -> prepareNightPhase()
         }
 
         updateWorldTimeForPhase(JinroGameManager.currentPhase)
+        com.eastcompany.eastsub.jinro.game.GameLog.write("PHASE", "${JinroGameManager.currentPhase.phaseName}になりました")
+        com.eastcompany.eastsub.jinro.game.quest.QuestManager.onPhaseChanged(JinroGameManager.currentPhase)
         bossBar?.color = JinroGameManager.currentPhase.barColor
         updateBossBarDisplay()
     }
@@ -148,6 +178,9 @@ object JinroTimeManager {
 
         JinroGameManager.currentDayCount++
         JinroGameManager.currentPhase = JinroPhase.DAY
+
+        // 日付が進んで期限切れになったスキル（怪盗の2日目など）を使用不能にする
+        JinroGameManager.gamePlayers.values.forEach { plugin.itemManager.expireItems(it) }
         timeLeft = config.dayTime
         maxTimeOfPhase = config.dayTime
 
@@ -210,15 +243,70 @@ object JinroTimeManager {
         }
     }
 
+    /** 朝の裁判：裁判官か後任が生きていれば開かれる（datapack の regular_convening） */
     private fun isSaibanAvailable(): Boolean {
-        return JinroGameManager.gamePlayers.values.any { it.isAlive && (it.role == Role.SAIBAN || it.isSaiban) }
+        val players = JinroGameManager.gamePlayers.values
+        val judge = players.any { it.isAlive && it.role == Role.SAIBAN }
+        val successor = players.any { it.isAlive && it.isSaiban }
+        if (!judge && !successor) return false
+        JinroCourtManager.nextConvener = if (judge) "裁判官" else "裁判官(後任)"
+        return true
     }
+
+    /** 全員が投票し終わったら、裁判の残り時間を飛ばす */
+    fun endCourtSoon() {
+        if (JinroGameManager.currentPhase == JinroPhase.COURT && timeLeft > 1) {
+            timeLeft = 1
+            updateBossBarDisplay()
+        }
+    }
+
+    // ─── 緊急裁判（裁判官の後任のスキル） ───
+
+    /** 緊急裁判で止めたフェーズと残り時間（裁判が終わったらここに戻る） */
+    private var resumeAfterCourt: Triple<JinroPhase, Int, Int>? = null
+
+    /** 裁判・処刑が終わったとき：緊急裁判なら止めていたフェーズの続きへ、いつもの裁判なら昼へ */
+    private fun afterCourt() {
+        val resume = resumeAfterCourt
+        resumeAfterCourt = null
+        if (resume == null) {
+            prepareDayPhase(fromCourt = true)
+            return
+        }
+        JinroGameManager.currentPhase = resume.first
+        timeLeft = resume.second
+        maxTimeOfPhase = resume.third
+        JinroTeleportManager.teleportPlayersToGamePositions()
+    }
+
+    /**
+     * 緊急裁判を開く。昼・夜のどちらでも開ける（裁判中・処刑中は不可）。
+     * @return 開けたら true
+     */
+    fun startEmergencyCourt(caller: String): Boolean {
+        val phase = JinroGameManager.currentPhase
+        if (!JinroGameManager.isGameRunning || phase == JinroPhase.COURT || phase == JinroPhase.EXECUTION) return false
+        resumeAfterCourt = Triple(phase, timeLeft, maxTimeOfPhase)
+        JinroCourtManager.stopExecutionLockTask()
+        JinroCourtManager.nextConvener = caller
+        prepareCourtPhase()
+        updateWorldTimeForPhase(JinroGameManager.currentPhase)
+        com.eastcompany.eastsub.jinro.game.GameLog.write("PHASE", "緊急裁判（${caller}）")
+        com.eastcompany.eastsub.jinro.game.quest.QuestManager.onPhaseChanged(JinroGameManager.currentPhase)
+        bossBar?.color = JinroGameManager.currentPhase.barColor
+        updateBossBarDisplay()
+        return true
+    }
+
 
     private fun updateWorldTimeForPhase(phase: JinroPhase) {
         val world = getGameWorld() ?: return
         if (world.getGameRuleValue(GameRules.ADVANCE_TIME) == true) {
             world.setGameRule(GameRules.ADVANCE_TIME, false)
         }
+        world.setGameRule(GameRules.LOCATOR_BAR, false)
+        world.setGameRule(GameRules.ADVANCE_TIME, false)
         world.time = when (phase) {
             JinroPhase.FIRST_DAY, JinroPhase.DAY -> TIME_DAY
             JinroPhase.COURT -> TIME_COURT
@@ -235,9 +323,25 @@ object JinroTimeManager {
 
     private fun updateBossBarDisplay() {
         val bar = bossBar ?: return
-        val phaseName = if (JinroGameManager.currentPhase == JinroPhase.FIRST_DAY) "昼" else JinroGameManager.currentPhase.phaseName
-        bar.setTitle("§f§l${JinroGameManager.currentDayCount}日目 $phaseName")
+        val phase = JinroGameManager.currentPhase
+        // 昼・夜は「昼時間[2日目]」のように日付も出す（裁判・処刑は時間帯名だけ）
+        val title = when (phase) {
+            JinroPhase.FIRST_DAY, JinroPhase.DAY, JinroPhase.NIGHT -> "${phase.phaseName}[${JinroGameManager.currentDayCount}日目]"
+            else -> phase.phaseName
+        }
+        bar.setTitle("§f§l$title")
         bar.progress = if (maxTimeOfPhase > 0) (timeLeft.toDouble() / maxTimeOfPhase.toDouble()).coerceIn(0.0, 1.0) else 0.0
+    }
+
+    /** 試合終了・停止時に、ゲームワールドを朝に戻す */
+    fun resetWorldToMorning() {
+        getGameWorld()?.time = TIME_MORNING
+    }
+
+    /** デバッグ用：今の時間帯の残り秒数を変える（0 なら次の時間帯へ） */
+    fun setTimeLeft(seconds: Int) {
+        timeLeft = seconds.coerceAtLeast(0)
+        updateBossBarDisplay()
     }
 
     fun stopTimer() {
@@ -247,6 +351,7 @@ object JinroTimeManager {
         bossBar = null
 
         JinroCourtManager.stopExecutionLockTask()
+        JinroCourtManager.removeVoteDisplay()
     }
 
     fun getBossBar(): BossBar? {

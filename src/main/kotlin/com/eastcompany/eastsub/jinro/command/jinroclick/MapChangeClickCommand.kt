@@ -34,6 +34,7 @@ class MapChangeClickCommand : SubCommand {
 
                         config.selectedMap = maps[nextIndex]
                         manager.save()
+                        com.eastcompany.eastsub.jinro.manager.SettingNotifier.notify(context.source.sender, "マップ")
                     }
 
                     // /jinro map を再実行してUIをリフレッシュ

@@ -2,6 +2,7 @@ package com.eastcompany.eastsub.jinro.command.jinroclick
 
 import com.eastcompany.eastsub.jinro.Jinro
 import com.eastcompany.eastsub.jinro.command.jinro.SubCommand
+import com.eastcompany.eastsub.jinro.manager.DisplayManager
 import com.mojang.brigadier.builder.LiteralArgumentBuilder
 import io.papermc.paper.command.brigadier.CommandSourceStack
 import io.papermc.paper.command.brigadier.Commands
@@ -20,6 +21,13 @@ class OtherSettingCommand : SubCommand {
             .executes { context ->
                 val sender = context.source.sender
                 val config = plugin.configManager.gameConfig
+
+                // プレイヤーには Dialog ウィンドウで表示する（コンソールは従来のチャット表示）
+                if (sender is org.bukkit.entity.Player) {
+                    OtherSettingDialog.open(sender)
+                    DisplayManager.refreshSettingsDisplay()
+                    return@executes 1
+                }
 
                 repeat(10) {
                     sender.sendMessage(Component.text(""))
@@ -57,15 +65,32 @@ class OtherSettingCommand : SubCommand {
                 // ─── 【ゲームルール設定】セクション ───
                 sender.sendMessage(Component.text("【ゲームルール設定】", NamedTextColor.YELLOW))
 
-                // 💡 ✨ 【変更】0人のときは「なし」、1人以上のときは「X人」にテキストを分岐
-                val werewolfText = if (config.fixedWerewolfCount == 0) " なし " else " ${config.fixedWerewolfCount}人 "
-                val werewolfColor = if (config.fixedWerewolfCount == 0) NamedTextColor.GRAY else getNumberColor(config.fixedWerewolfCount, 1)
+                // 人狼役職の人数固定
+                val werewolfText = when (config.fixedWerewolfCount) {
+                    -1 -> " 1/3 "
+                    0 -> " なし "
+                    else -> " なし "
+                }
+
+                val werewolfColor = when (config.fixedWerewolfCount) {
+                    -1 -> NamedTextColor.AQUA
+                    0 -> NamedTextColor.GRAY
+                    else -> NamedTextColor.GRAY
+                }
 
                 sender.sendMessage(
                     Component.text("  人狼役職の人数固定: ")
                         .append(createArrowButton("<", "werewolf", "down"))
                         .append(Component.text(werewolfText, werewolfColor))
                         .append(createArrowButton(">", "werewolf", "up"))
+                )
+
+                // ✨ 追加: 一人当たりのエメラルド個数 (デフォルト: 3)
+                sender.sendMessage(
+                    Component.text("  一人当たりのエメラルド個数: ")
+                        .append(createArrowButton("<", "emerald", "down"))
+                        .append(Component.text(" ${config.emeraldCount}個 ", getNumberColor(config.emeraldCount, 3)))
+                        .append(createArrowButton(">", "emerald", "up"))
                 )
 
                 // 現在のマップ (デフォルト: "ノーマル")
@@ -85,6 +110,7 @@ class OtherSettingCommand : SubCommand {
                     .clickEvent(ClickEvent.runCommand("/jinro setting"))
 
                 sender.sendMessage(backButton)
+                DisplayManager.refreshSettingsDisplay()
                 1
             }
     }
@@ -95,9 +121,6 @@ class OtherSettingCommand : SubCommand {
             .clickEvent(ClickEvent.runCommand("/jinroclick change $key $action"))
     }
 
-    /**
-     * 数値がデフォルト値より高いか、低いか、同じかによって適切な文字色を返す
-     */
     private fun getNumberColor(current: Int, default: Int): NamedTextColor {
         return when {
             current > default -> NamedTextColor.RED

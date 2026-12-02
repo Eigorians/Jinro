@@ -2,7 +2,7 @@ package com.eastcompany.eastsub.jinro.item.shop.list
 
 import com.eastcompany.eastsub.jinro.Jinro
 import com.eastcompany.eastsub.jinro.game.Camp
-import com.eastcompany.eastsub.jinro.game.item.CustomItem
+import com.eastcompany.eastsub.jinro.item.shop.CustomItem
 import com.eastcompany.eastsub.jinro.manager.JinroGameManager
 import net.kyori.adventure.key.Key
 import net.kyori.adventure.text.Component

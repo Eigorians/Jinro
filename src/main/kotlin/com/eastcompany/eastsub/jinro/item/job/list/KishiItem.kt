@@ -1,5 +1,6 @@
-package com.eastcompany.eastsub.jinro.item
+package com.eastcompany.eastsub.jinro.item.job.list
 
+import com.eastcompany.eastsub.jinro.Jinro
 import com.eastcompany.eastsub.jinro.game.GamePlayer
 import com.eastcompany.eastsub.jinro.game.Role
 import com.eastcompany.eastsub.jinro.item.job.SpecialItem
@@ -11,13 +12,14 @@ import org.bukkit.event.player.PlayerInteractEvent
 
 class KishiItem : SpecialItem() {
     override val tag = "kishi_0"
-    override val lore = listOf("対象を\uE501で護衛")
+    override val usage = "\uE501 対象を人狼の襲撃から守る"
     override val material = Material.STICK
 
     override val role = Role.KISHI
-    override val displayName = role.roleName + "スキル 守護 対象を\uE501で護衛"
+    override val displayName = "護衛"
     override val model_key = tag
     override val cooldown_model_key = model_key + "_cooltime"
+    override fun abilityValues() = ability(roleData.kishi.cooldownDays, roleData.kishi.maxUses)
 
     override fun onRightClick(
         player: Player,
@@ -39,6 +41,8 @@ class KishiItem : SpecialItem() {
         player.inventory.setItemInMainHand(cooltimeItem)
 
         player.sendMessage("あなたは ${targetPlayer.name} を護衛した。")
+
+        Jinro.instance.logManager.addSkillUsage(player.name , targetPlayer.name ,role, displayName)
 
         if (gamePlayer.role != role) return true
 

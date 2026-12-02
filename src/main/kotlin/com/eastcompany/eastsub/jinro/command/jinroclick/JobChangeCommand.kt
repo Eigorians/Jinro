@@ -5,9 +5,10 @@ import com.eastcompany.eastsub.jinro.command.jinro.SubCommand
 import com.eastcompany.eastsub.jinro.config.MagicalGirlConfig
 import com.eastcompany.eastsub.jinro.config.PonkotsuConfig
 import com.eastcompany.eastsub.jinro.game.Role
+import com.eastcompany.eastsub.jinro.manager.DisplayManager
 import com.eastcompany.eastsub.jinro.manager.JinroGameManager
 import com.eastcompany.eastsub.jinro.manager.JinroMatchManager
-import com.eastcompany.eastsub.jinro.manager.JinroScoreboardManager
+import com.eastcompany.eastsub.jinro.manager.utils.JinroScoreboardManager
 import com.mojang.brigadier.arguments.StringArgumentType
 import com.mojang.brigadier.builder.LiteralArgumentBuilder
 import io.papermc.paper.command.brigadier.CommandSourceStack
@@ -142,6 +143,11 @@ class JobChangeCommand : SubCommand {
                                         roleConfigManager.updateAndSaveList("magical_girl.selectable_roles", stringList)
                                     }
                                 }
+                            }
+                            DisplayManager.refreshSettingsDisplay()
+                            // 役職の人数の変更は知らせない（サイドバーで見えるため）
+                            if (action != "count") {
+                                com.eastcompany.eastsub.jinro.manager.SettingNotifier.notify(context.source.sender, "${role.roleName}の設定")
                             }
 
                             val server = Bukkit.getServer()

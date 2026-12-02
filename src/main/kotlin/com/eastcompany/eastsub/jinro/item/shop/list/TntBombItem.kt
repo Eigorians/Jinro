@@ -1,7 +1,7 @@
 package com.eastcompany.eastsub.jinro.item.shop.list
 
 import com.eastcompany.eastsub.jinro.Jinro
-import com.eastcompany.eastsub.jinro.game.item.CustomItem
+import com.eastcompany.eastsub.jinro.item.shop.CustomItem
 import net.kyori.adventure.text.Component
 import net.kyori.adventure.text.format.NamedTextColor
 import net.kyori.adventure.text.format.TextDecoration

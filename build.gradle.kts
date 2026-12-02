@@ -9,32 +9,36 @@ version = "1.0-SNAPSHOT"
 
 repositories {
     mavenCentral()
-    maven("https://repo.papermc.io/repository/maven-public/") {
-        name = "papermc-repo"
+    // 提示された新しい表記に統一（重複を削除）
+    maven {
+        url = uri("https://repo.papermc.io/repository/maven-public/")
     }
 }
 
 dependencies {
-    compileOnly("io.papermc.paper:paper-api:1.21.11-R0.1-SNAPSHOT")
+    // 提示された新しいバージョン表記
+    compileOnly("io.papermc.paper:paper-api:26.3.build.+")
     implementation("org.jetbrains.kotlin:kotlin-stdlib-jdk8")
 }
 
 tasks {
     runServer {
-        // Configure the Minecraft version for our task.
-        // This is the only required configuration besides applying the plugin.
-        // Your plugin's jar (or shadowJar if present) will be used automatically.
-        minecraftVersion("1.21")
+        // バージョンアップに合わせて実行サーバーのバージョンも適宜変更してください
+        // 例: Java 25 / Paper 新Ver が 1.21.4 ベースなら "1.21.4" に変更
+        minecraftVersion("26.3")
     }
 }
 
-val targetJavaVersion = 21
+// Java 25への変更。Kotlinプラグインを使用しているため、
+// kotlin.jvmToolchain に設定を集約するのが最も確実でスマートです。
+val targetJavaVersion = 25
 kotlin {
     jvmToolchain(targetJavaVersion)
 }
 
+// shadowJarの依存関係を推奨される記述（タスクグラフの構成）に整理
 tasks.build {
-    dependsOn("shadowJar")
+    dependsOn(tasks.shadowJar)
 }
 
 tasks.processResources {
@@ -46,15 +50,15 @@ tasks.processResources {
     }
 }
 
+// copyJarタスクの定義
+// 稼働中のサーバーの jar を直接上書きすると NoClassDefFoundError になるため、
+// plugins/update に置き、次回のサーバー起動時に Paper に差し替えてもらう（同じファイル名の jar が置き換わる）
 tasks.register<Copy>("copyJar") {
-    // shadowJarタスクで作られたファイルを取得
     from(tasks.shadowJar.get().archiveFile)
-
-    // 指定のプラグインフォルダへ
-    into("C:/Users/tanak/Minecraft/MC_Server/plugins")
+    into("C:/Users/tanak/Minecraft/MC_Server/plugins/update")
 }
 
-// buildタスクが終わったら自動で実行されるようにする
+// buildタスクが成功したら自動でcopyJarを実行
 tasks.build {
     finalizedBy("copyJar")
 }
